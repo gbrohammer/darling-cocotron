@@ -2993,6 +2993,10 @@ Classes:
     PropertyKind: Instance
     SwiftName: items
 - Name: NSMenuItem
+  Methods:
+  - Selector: "sectionHeaderWithTitle:"
+    MethodKind: Class
+    SwiftPrivate: true
   Properties:
   - Name: isSeparatorItem
     PropertyKind: Instance

@@ -694,6 +694,32 @@ reexport(AppKit ApplicationServices ${CMAKE_BINARY_DIR}/src/frameworks/Applicati
 reexport(AppKit CoreAutoLayout ${CMAKE_BINARY_DIR}/src/external/cocotron/CoreAutoLayout/CoreAutoLayout)
 reexport(AppKit UIFoundation ${CMAKE_BINARY_DIR}/src/private-frameworks/UIFoundation/UIFoundation)
 
+# Since macOS 14 the Swift AppKit overlay lives in AppKit.framework itself, so applications bind symbols such as
+# $sSo10NSMenuItemC6AppKitE13sectionHeader5titleABSS_tFZ (NSMenuItem.sectionHeader(title:)) to AppKit. AppKit
+# therefore re-exports the overlay, /usr/lib/swift/libswiftAppKit.dylib, which darling-swift builds from source
+# (target swiftAppKit) when a Swift toolchain is available, the same way Foundation and CoreGraphics re-export
+# theirs: the overlay links against AppKit, so AppKit re-exports an empty placeholder with the overlay's install
+# name, and dyld loads the installed overlay. AppKit is fat and the overlay has only the 64-bit slices, so the
+# re-export is added to those slices' links only.
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+	set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftAppKit.dylib")
+	set(DARLING_LIB_64BIT_ONLY TRUE)
+	add_darling_library(swiftAppKit_placeholder SHARED swift_overlay_placeholder.m)
+	set(DARLING_LIB_64BIT_ONLY FALSE)
+	unset(DYLIB_INSTALL_NAME)
+	target_link_libraries(swiftAppKit_placeholder system)
+	set_target_properties(swiftAppKit_placeholder PROPERTIES
+		LINKER_LANGUAGE C
+		OUTPUT_NAME "swiftAppKit_placeholder")
+	add_dependencies(AppKit swiftAppKit_placeholder)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set_property(TARGET AppKit APPEND_STRING PROPERTY LINK_FLAGS
+			" -Xarch_${arch} -Wl,-reexport_library,${CMAKE_CURRENT_BINARY_DIR}/libswiftAppKit_placeholder.dylib ")
+	endforeach ()
+elseif (NOT SWIFT_TOOLCHAIN_FOUND)
+	message(STATUS "AppKit: no Swift toolchain, so no Swift overlay to re-export")
+endif ()
+
 target_include_directories(AppKit PRIVATE
 	private-include
 	# NSLayoutConstraintInternal.h, the view-facing SPI of CoreAutoLayout's constraint class
