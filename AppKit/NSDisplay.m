@@ -278,7 +278,8 @@ static void displaysReconfigured(CGDirectDisplayID display, CGDisplayChangeSumma
         NSRect frame = NSMakeRect(bounds.origin.x,
                                   mainHeight - bounds.origin.y - bounds.size.height,
                                   bounds.size.width, bounds.size.height);
-        NSScreen *screen = [[[NSScreen alloc] initWithFrame: frame visibleFrame: frame] autorelease];
+        NSRect visibleFrame = [self _visibleFrameForDisplay: displays[i] frame: frame];
+        NSScreen *screen = [[[NSScreen alloc] initWithFrame: frame visibleFrame: visibleFrame] autorelease];
 
         [screen setCgDirectDisplayID: displays[i]];
         [screen _setBackingScaleFactor: _CGSDisplayBackingScaleFactor(displays[i])];
@@ -308,6 +309,10 @@ static void displaysReconfigured(CGDirectDisplayID display, CGDisplayChangeSumma
         [screens addObject: [[[NSScreen alloc] initWithFrame: frame visibleFrame: frame] autorelease]];
     }
     return screens;
+}
+
+- (NSRect) _visibleFrameForDisplay: (CGDirectDisplayID) display frame: (NSRect) frame {
+    return frame;
 }
 
 - (NSArray<NSScreen *> *) screens {

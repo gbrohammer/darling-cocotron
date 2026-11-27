@@ -50,6 +50,7 @@
 #import <OpenGL/CGLInternal.h>
 
 #import <X11/XKBlib.h>
+#import <X11/Xatom.h>
 #import <X11/Xutil.h>
 #import <X11/extensions/XKBrules.h>
 #import "../../CoreGraphics/X11.backend/X11Xrandr.h"
@@ -182,6 +183,61 @@ static int errorHandler(Display *display, XErrorEvent *errorEvent) {
 - (void) nativeConnectionDisplayLayoutChanged {
     _primaryRootFrameValid = NO;
     [self reevaluateBackingScale];
+}
+
+// The work area is the desktop without the room the window manager reserves for panels and docks
+// (_NET_WORKAREA of the current desktop, root coordinates in device pixels). Where it covers a monitor
+// is the monitor's visible frame, as macOS leaves out the menu bar and the Dock. The property is one
+// rectangle for the whole desktop (the window managers set no per-monitor areas for X11 clients
+// on Wayland), so it is intersected with each monitor, as GTK does.
+- (NSRect) _visibleFrameForDisplay: (CGDirectDisplayID) display frame: (NSRect) frame {
+    CGRect native;
+    if (!_CGSDisplayNativeFrame(display, &native) || native.size.width <= 0 || native.size.height <= 0)
+        return frame;
+
+    Window root = DefaultRootWindow(_display);
+    long desktop = 0;
+    Atom type;
+    int format;
+    unsigned long count, after;
+    unsigned char *data = NULL;
+    if (XGetWindowProperty(_display, root, XInternAtom(_display, "_NET_CURRENT_DESKTOP", False), 0, 1, False,
+                           XA_CARDINAL, &type, &format, &count, &after, &data) == Success && data != NULL) {
+        if (format == 32 && count == 1)
+            desktop = ((long *) data)[0];
+        XFree(data);
+    }
+    data = NULL;
+    if (XGetWindowProperty(_display, root, XInternAtom(_display, "_NET_WORKAREA", False), 0, 1024, False,
+                           XA_CARDINAL, &type, &format, &count, &after, &data) != Success || data == NULL)
+        return frame;
+    long *areas = (long *) data;
+    if (format != 32 || desktop < 0 || (unsigned long) (desktop + 1) * 4 > count)
+        desktop = 0;
+    CGRect area = format == 32 && count >= 4 ? CGRectMake(areas[desktop * 4], areas[desktop * 4 + 1],
+                                                          areas[desktop * 4 + 2], areas[desktop * 4 + 3])
+                                             : CGRectNull;
+    XFree(data);
+
+    CGRect visible = CGRectIntersection(native, area);
+    if (CGRectIsNull(visible) || visible.size.width <= 0 || visible.size.height <= 0)
+        return frame;
+    // Device pixels of the monitor to the points of its frame; Cocoa's y goes up.
+    CGFloat sx = NSWidth(frame) / native.size.width, sy = NSHeight(frame) / native.size.height;
+    CGFloat left = round((CGRectGetMinX(visible) - CGRectGetMinX(native)) * sx);
+    CGFloat right = round((CGRectGetMaxX(native) - CGRectGetMaxX(visible)) * sx);
+    CGFloat top = round((CGRectGetMinY(visible) - CGRectGetMinY(native)) * sy);
+    CGFloat bottom = round((CGRectGetMaxY(native) - CGRectGetMaxY(visible)) * sy);
+    return NSMakeRect(NSMinX(frame) + left, NSMinY(frame) + bottom, NSWidth(frame) - left - right,
+                      NSHeight(frame) - top - bottom);
+}
+
+// A panel or dock appeared, went or changed its size: the screens' visible frames are read again, and the
+// application hears of it as on macOS when the Dock changes.
+- (void) nativeConnectionWorkAreaChanged {
+    [self _invalidateScreens];
+    [[NSNotificationCenter defaultCenter] postNotificationName: NSApplicationDidChangeScreenParametersNotification
+                                                        object: NSApp];
 }
 
 // Called when the displays changed, from any thread: the main monitor's rectangle is read again.

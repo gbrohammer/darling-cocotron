@@ -21,6 +21,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSFont.h>
 #import <AppKit/NSPasteboard.h>
 #import <CarbonCore/UnicodeUtilities.h>
+#import <CoreGraphics/CGDirectDisplay.h>
 #import <CoreFoundation/CFRunLoop.h>
 #import <Foundation/Foundation.h>
 
@@ -50,6 +51,9 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // -screens reads them again. CoreGraphics reports a change to its reconfiguration callbacks, which
 // call this.
 - (void) _invalidateScreens;
+// The part of a display's frame (in Cocoa's global space) that windows can use: without the
+// panels and docks of the desktop. The whole frame unless the window system says otherwise.
+- (NSRect) _visibleFrameForDisplay: (CGDirectDisplayID) display frame: (NSRect) frame;
 // Queues NSApplicationDidChangeScreenParametersNotification (merged per run loop pass).
 - (void) _postScreenParametersChanged;
 

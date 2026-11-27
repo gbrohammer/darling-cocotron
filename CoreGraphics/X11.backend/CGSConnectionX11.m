@@ -1001,6 +1001,12 @@ static NSArray<NSNumber*>* rootWindowList(Display* display, const char* name);
 			{
 				if (event->xproperty.atom == XInternAtom(_display, "_NET_ACTIVE_WINDOW", False))
 					[self _activeWindowChanged];
+				else if (event->xproperty.atom == XInternAtom(_display, "_NET_WORKAREA", False))
+				{
+					id observer = [CGSConnection nativeObserver];
+					if ([observer respondsToSelector: @selector(nativeConnectionWorkAreaChanged)])
+						[observer nativeConnectionWorkAreaChanged];
+				}
 			}
 			else if (event->xproperty.atom == XInternAtom(_display, "_NET_WM_STATE", False))
 			{

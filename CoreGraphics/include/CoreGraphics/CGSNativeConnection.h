@@ -49,6 +49,9 @@ typedef enum {
 // The displays changed. CoreGraphics has read the new layout and reported it to the display
 // reconfiguration callbacks.
 - (void) nativeConnectionDisplayLayoutChanged;
+// X11: the window manager changed the work area (_NET_WORKAREA of the root window: the desktop without the
+// panels and docks it reserves room for).
+- (void) nativeConnectionWorkAreaChanged;
 // An output's color description changed. CoreGraphics has dropped the screens so the next
 // -createScreens rebuilds them with the new description; the observer posts the color change
 // notification.
