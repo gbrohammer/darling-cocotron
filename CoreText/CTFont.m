@@ -1136,6 +1136,19 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
     printf("STUB %s\n", __PRETTY_FUNCTION__);
 }
 
+// LOCAL PLACEHOLDER, not for upstream: CTFontCopyVariationAxesInternal is undocumented
+// SPI that programs built against the macOS SDK import (Chromium does). Its contract is
+// unknown, so this does not guess at one and reports that the font has no variation axes;
+// callers then treat the font as non-variable. Needs a maintainer decision (AGENTS.md
+// section 10) before anything goes upstream.
+CORETEXT_EXPORT CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font);
+
+CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font)
+{
+    (void) font;
+    return NULL;
+}
+
 CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
 {
     O2Font_freetype *freeType = copyFreeTypeFont(font);
