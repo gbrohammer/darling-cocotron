@@ -74,6 +74,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (NSMenuItem *) separatorItem;
 // macOS 14: a non-selectable item that titles the items after it.
 + (null_unspecified NSMenuItem *) sectionHeaderWithTitle: (NSString *) title;
+// macOS 15: the standard Writing Tools item (with its submenu) for an Edit menu.
++ (NSArray<NSMenuItem *> *) writingToolsItems;
 
 - (instancetype) initWithTitle: (NSString *) title
                         action: (nullable SEL) action

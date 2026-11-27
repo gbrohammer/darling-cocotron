@@ -64,6 +64,22 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenuItem, badge, _badge, NSMenuItemBadge *, badge, 
     return item;
 }
 
++ (NSArray<NSMenuItem *> *) writingToolsItems {
+    // macOS 15: one "Writing Tools" item whose submenu offers the Writing Tools actions
+    // (all sent as showWritingTools: through the responder chain). Darling has no Writing
+    // Tools, so the submenu only has "Show Writing Tools", which nothing responds to, so menu
+    // validation disables it. Each call returns new items (as macOS does).
+    NSMenu *submenu = [[[NSMenu alloc] initWithTitle: @""] autorelease];
+    [submenu addItemWithTitle: @"Show Writing Tools"
+                       action: @selector(showWritingTools:)
+                keyEquivalent: @""];
+    NSMenuItem *item = [[[self alloc] initWithTitle: @"Writing Tools"
+                                             action: NULL
+                                      keyEquivalent: @""] autorelease];
+    [item setSubmenu: submenu];
+    return [NSArray arrayWithObject: item];
+}
+
 - (void) encodeWithCoder: (NSCoder *) coder {
     [coder encodeObject: _title forKey: @"NSTitle"];
     [coder encodeObject: NS_EXTRA(NSMenuItem, self)->_keyEquivalent forKey: @"NSKeyEquiv"];
