@@ -25,6 +25,8 @@ for _ in $(seq 50); do grep -q '^READY' "$vpout" && break; sleep 0.1; done
 grep -q '^READY' "$vpout" || { echo "FAIL: no virtual pointer"; cat "$vpout"; exit 1; }
 for _ in $(seq 300); do grep -q '^READY' "$out" && break; sleep 0.1; done
 grep -q '^READY' "$out" || { echo "FAIL: the test never became ready"; cat "$out"; exit 1; }
+# Without a global menu the desktop decorates the windows and the program skips.
+if grep -q '^SKIP' "$out"; then grep '^SKIP' "$out"; exit 0; fi
 sleep 1
 
 rect() { # print "x y" of the window with this title, in layout coordinates

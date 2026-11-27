@@ -13,7 +13,7 @@ pid=$!
 trap 'kill $pid 2>/dev/null; rm -f "$out"' EXIT
 
 wait_for() {
-    for _ in $(seq 300); do grep -q "^$1\$" "$out" && return 0; sleep 0.1; done
+    for _ in $(seq 300); do grep -q "^$1\$" "$out" && return 0; grep -q "^SKIP no global menu" "$out" && { grep "^SKIP" "$out"; exit 0; }; sleep 0.1; done
     echo "FAIL: the test never printed $1"; cat "$out"; exit 1
 }
 

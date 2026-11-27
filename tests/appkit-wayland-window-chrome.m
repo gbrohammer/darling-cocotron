@@ -53,6 +53,14 @@ int main(int argc, char **argv) {
             return 0;
         }
         [NSApplication sharedApplication];
+        // Darling: without a global menu, menus go into the windows and the desktop decorates every
+        // titled window (+[NSWindow _usesDesktopDecorations]); AppKit then draws no title bar of its
+        // own, which is what this test is about.
+        if ([(id) [NSWindow class] performSelector: @selector(_usesInWindowMenuBar)]) {
+            printf("SKIP no global menu: the desktop decorates the windows\nREADY 0\n");
+            fflush(stdout);
+            return 0;
+        }
         if (![NSStringFromClass([[NSClassFromString(@"NSDisplay") performSelector: @selector(currentDisplay)] class])
                     isEqualToString: @"WaylandDisplay"]) {
             printf("SKIP: the Wayland backend is not in use\n");

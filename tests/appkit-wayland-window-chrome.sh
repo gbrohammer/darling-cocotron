@@ -41,7 +41,7 @@ walk(json.load(sys.stdin))' "$out" | sort
 }
 
 wait_for() {
-    for i in $(seq 120); do grep -q "^$1\$" "$out" && return 0; grep -q SKIP "$out" && return 1; sleep 0.5; done
+    for i in $(seq 120); do grep -q "^$1\$" "$out" && return 0; grep -q "^SKIP no global menu" "$out" && { grep "^SKIP" "$out"; exit 0; }; grep -q SKIP "$out" && return 1; sleep 0.5; done
     return 1
 }
 

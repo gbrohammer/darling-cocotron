@@ -676,6 +676,19 @@ static NSString *menuBarStylePreference(void) {
     return value;
 }
 
+// Whether the desktop decorates every titled window, also one that hides its own title bar (a
+// transparent title bar over a full-size content view, as Microsoft Teams and Electron
+// applications have). That is the case when the main menu goes into the windows (no global
+// menu on the desktop, see +_usesInWindowMenuBar): such a window then gets the desktop's title
+// bar and buttons, like the other applications of the desktop, and the menu strip below it, so
+// that the menu stays in the window instead of falling back to a bar along the top of the
+// screen. With a global menu, a window that hides its title bar shows no frame from the
+// desktop and AppKit draws the close, miniaturize and zoom buttons over the content, as on macOS.
+// Test: tests/appkit-window-desktop-decorations.m
++ (BOOL) _usesDesktopDecorations {
+    return [NSWindow _usesInWindowMenuBar];
+}
+
 /* This method is Cococtron specific and can be override by subclasses, do not
  * change method name */
 + (BOOL) hasMainMenuForStyleMask: (NSWindowStyleMask) styleMask {
@@ -685,9 +698,9 @@ static NSString *menuBarStylePreference(void) {
         return NO;
 
     // A full-size content view covers the whole frame, leaving no room for
-    // the menu.
+    // the menu, unless the desktop draws the title bar outside the window.
     return (styleMask & NSTitledWindowMask) &&
-           !(styleMask & NSWindowStyleMaskFullSizeContentView);
+           (!(styleMask & NSWindowStyleMaskFullSizeContentView) || [NSWindow _usesDesktopDecorations]);
 }
 
 /* This method is Cococtron specific and can be override by subclasses, do not
@@ -2505,6 +2518,9 @@ static NSString *menuBarStylePreference(void) {
 // window with a hidden title that keeps a button, and no full-size content
 // view, keeps its frame: the button would otherwise have nowhere to go.
 - (BOOL) _hasInvisibleTitlebarForStyleMask: (NSUInteger) styleMask {
+    // With the desktop's decorations every titled window keeps the desktop's title bar.
+    if ([NSWindow _usesDesktopDecorations])
+        return NO;
     if (!(styleMask & NSWindowStyleMaskTitled) ||
         !NS_EXTRA(NSWindow, self)->_titlebarAppearsTransparent)
         return NO;
@@ -5552,7 +5568,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
     NSRect frame = [self frame];
     NSRect result;
 
-    if (NS_EXTRA(NSWindow, self)->_styleMask & NSWindowStyleMaskFullSizeContentView) {
+    if ((NS_EXTRA(NSWindow, self)->_styleMask & NSWindowStyleMaskFullSizeContentView) &&
+        ![NSWindow _usesDesktopDecorations]) {
         result = [[NSDisplay currentDisplay]
                          insetRect: frame
                 forNativeWindowBorderWithStyle: NS_EXTRA(NSWindow, self)->_styleMask & ~NSWindowStyleMaskFullSizeContentView];

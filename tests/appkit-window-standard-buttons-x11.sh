@@ -15,6 +15,8 @@ trap 'kill $pid 2>/dev/null; rm -f "$out"' EXIT
 
 for _ in $(seq 300); do grep -q '^READY' "$out" && break; sleep 0.1; done
 grep -q '^READY' "$out" || { echo "FAIL: the test never became ready"; cat "$out"; exit 1; }
+# Without a global menu the desktop decorates the windows and the program skips.
+if grep -q '^SKIP' "$out"; then grep '^SKIP' "$out"; exit 0; fi
 sleep 1
 
 status=0
