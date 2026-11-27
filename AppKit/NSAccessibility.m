@@ -174,6 +174,25 @@ NSString *const NSAccessibilitySearchMenuAttribute =
 NSString *const NSAccessibilityWindowsAttribute =
         @"AXWindows";
 
+// Keys of the search predicate dictionary (NSAccessibilityUIElementsForSearchPredicate-
+// ParameterizedAttribute) and the values of its direction key. The strings are the ones
+// WebKit, which answers these searches, uses; AXDirectionPrevious is inferred from
+// AXDirectionNext.
+NSString *const NSAccessibilitySearchCurrentElementKey =
+        @"AXStartElement";
+NSString *const NSAccessibilitySearchDirectionKey =
+        @"AXDirection";
+NSString *const NSAccessibilitySearchIdentifiersKey =
+        @"AXSearchKey";
+NSString *const NSAccessibilitySearchResultsLimitKey =
+        @"AXResultsLimit";
+NSString *const NSAccessibilitySearchTextKey =
+        @"AXSearchText";
+NSString *const NSAccessibilitySearchDirectionNext =
+        @"AXDirectionNext";
+NSString *const NSAccessibilitySearchDirectionPrevious =
+        @"AXDirectionPrevious";
+
 NSString *const NSAccessibilityColumnCountAttribute =
         @"AXColumnCount";
 NSString *const NSAccessibilityOrderedByRowAttribute =
