@@ -456,9 +456,133 @@ static void roundedRectOutline(CGRect r, CGFloat radius, BOOL continuous,
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 2 * (kRoundedRectPoints + 1));
 }
 
-// Specifies the bound texture from the surface's pixels. Only the 32-bit
-// formats that map directly onto a GL format are drawn; other surfaces are
-// drawn transparent. Returns the seed the uploaded pixels have.
+// Y'CbCr surfaces (video frames: 8-bit 4:2:0 bi-planar and planar, 4:2:2
+// packed) are shown as on macOS, where a layer's contents can be one: their
+// pixels are converted to BGRA for the texture, with the matrix the surface
+// names (IOSurfaceYCbCrMatrix, which CoreVideo copies from a pixel buffer's
+// attachments; BT.601 without one) and the luma range of the format.
+typedef enum { YUVBiPlanar, YUVPlanar, YUVPackedUYVY, YUVPackedYUYV } YUVLayout;
+
+static BOOL yuvLayoutForFormat(OSType format, YUVLayout *layout, BOOL *fullRange) {
+    switch (format) {
+    case '420v': *layout = YUVBiPlanar; *fullRange = NO; return YES;
+    case '420f': *layout = YUVBiPlanar; *fullRange = YES; return YES;
+    case 'y420': *layout = YUVPlanar; *fullRange = NO; return YES;
+    case 'f420': *layout = YUVPlanar; *fullRange = YES; return YES;
+    case '2vuy': *layout = YUVPackedUYVY; *fullRange = NO; return YES;
+    case 'yuvs': *layout = YUVPackedYUYV; *fullRange = NO; return YES;
+    default: return NO;
+    }
+}
+
+static inline uint8_t clampByte(int value) {
+    return value < 0 ? 0 : value > 255 ? 255 : (uint8_t) value;
+}
+
+// Converts the locked surface into BGRA rows of width * 4 bytes.
+static void convertYUVSurface(IOSurfaceRef surface, YUVLayout layout, BOOL fullRange, uint8_t *out) {
+    size_t width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface);
+
+    // Coefficients in 1/65536: R = Y + crR*Cr, G = Y - cbG*Cb - crG*Cr, B = Y + cbB*Cb.
+    double kr = 0.299, kb = 0.114;
+    CFTypeRef matrix = IOSurfaceCopyValue(surface, CFSTR("IOSurfaceYCbCrMatrix"));
+    if (matrix != NULL) {
+        if (CFGetTypeID(matrix) == CFStringGetTypeID()) {
+            if (CFEqual(matrix, CFSTR("ITU_R_709_2"))) { kr = 0.2126; kb = 0.0722; }
+            else if (CFEqual(matrix, CFSTR("ITU_R_2020"))) { kr = 0.2627; kb = 0.0593; }
+            else if (CFEqual(matrix, CFSTR("SMPTE_240M_1995"))) { kr = 0.212; kb = 0.087; }
+        }
+        CFRelease(matrix);
+    }
+    double kg = 1 - kr - kb;
+    double yScale = fullRange ? 1.0 : 255.0 / 219.0, cScale = fullRange ? 1.0 : 255.0 / 224.0;
+    int yOffset = fullRange ? 0 : 16;
+    int ys = (int) (yScale * 65536 + 0.5);
+    int crR = (int) (cScale * 2 * (1 - kr) * 65536 + 0.5);
+    int cbB = (int) (cScale * 2 * (1 - kb) * 65536 + 0.5);
+    int cbG = (int) (cScale * 2 * (1 - kb) * kb / kg * 65536 + 0.5);
+    int crG = (int) (cScale * 2 * (1 - kr) * kr / kg * 65536 + 0.5);
+
+    const uint8_t *base = IOSurfaceGetBaseAddress(surface);
+    const uint8_t *lumaPlane = NULL, *cbPlane = NULL, *crPlane = NULL;
+    size_t lumaStride = 0, cbStride = 0, crStride = 0;
+    if (layout == YUVBiPlanar || layout == YUVPlanar) {
+        lumaPlane = IOSurfaceGetBaseAddressOfPlane(surface, 0);
+        lumaStride = IOSurfaceGetBytesPerRowOfPlane(surface, 0);
+        cbPlane = IOSurfaceGetBaseAddressOfPlane(surface, 1);
+        cbStride = IOSurfaceGetBytesPerRowOfPlane(surface, 1);
+        if (layout == YUVPlanar) {
+            crPlane = IOSurfaceGetBaseAddressOfPlane(surface, 2);
+            crStride = IOSurfaceGetBytesPerRowOfPlane(surface, 2);
+        }
+    } else {
+        lumaPlane = base;
+        lumaStride = IOSurfaceGetBytesPerRow(surface);
+    }
+
+    for (size_t row = 0; row < height; row++) {
+        uint8_t *dst = out + row * width * 4;
+        for (size_t x = 0; x < width; x++) {
+            int y, cb, cr;
+            switch (layout) {
+            case YUVBiPlanar: {
+                const uint8_t *c = cbPlane + (row / 2) * cbStride + (x / 2) * 2;
+                y = lumaPlane[row * lumaStride + x]; cb = c[0]; cr = c[1];
+                break;
+            }
+            case YUVPlanar:
+                y = lumaPlane[row * lumaStride + x];
+                cb = cbPlane[(row / 2) * cbStride + x / 2];
+                cr = crPlane[(row / 2) * crStride + x / 2];
+                break;
+            case YUVPackedUYVY: {
+                const uint8_t *p = lumaPlane + row * lumaStride + (x / 2) * 4;
+                cb = p[0]; cr = p[2]; y = p[(x & 1) ? 3 : 1];
+                break;
+            }
+            default: {
+                const uint8_t *p = lumaPlane + row * lumaStride + (x / 2) * 4;
+                cb = p[1]; cr = p[3]; y = p[(x & 1) ? 2 : 0];
+                break;
+            }
+            }
+            int l = (y - yOffset) * ys + 32768;
+            cb -= 128;
+            cr -= 128;
+            dst[0] = clampByte((l + cbB * cb) >> 16);
+            dst[1] = clampByte((l - cbG * cb - crG * cr) >> 16);
+            dst[2] = clampByte((l + crR * cr) >> 16);
+            dst[3] = 255;
+            dst += 4;
+        }
+    }
+}
+
+static uint32_t texImage2DYUVSurface(IOSurfaceRef surface, YUVLayout layout, BOOL fullRange) {
+    size_t width = IOSurfaceGetWidth(surface), height = IOSurfaceGetHeight(surface);
+    uint8_t *pixels = width && height ? malloc(width * height * 4) : NULL;
+    uint32_t seed = 0;
+    if (pixels == NULL) {
+        texImage2DTransparent();
+        return IOSurfaceGetSeed(surface);
+    }
+    IOSurfaceLock(surface, kIOSurfaceLockReadOnly, &seed);
+    convertYUVSurface(surface, layout, fullRange, pixels);
+    IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+    GLint previousRowLength = 0;
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei) width, (GLsizei) height, 0, GL_BGRA,
+                 GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, previousRowLength);
+    free(pixels);
+    return seed;
+}
+
+// Specifies the bound texture from the surface's pixels. The 32-bit formats
+// that map directly onto a GL format are shared with the texture, Y'CbCr ones
+// are converted (above); other surfaces are drawn transparent. Returns the
+// seed the uploaded pixels have.
 static uint32_t texImage2DIOSurface(CGLContextObj context,
                                     IOSurfaceRef surface)
 {
@@ -473,9 +597,14 @@ static uint32_t texImage2DIOSurface(CGLContextObj context,
         format = GL_RGBA;
         type = GL_UNSIGNED_BYTE;
         break;
-    default:
+    default: {
+        YUVLayout layout;
+        BOOL fullRange;
+        if (yuvLayoutForFormat(IOSurfaceGetPixelFormat(surface), &layout, &fullRange))
+            return texImage2DYUVSurface(surface, layout, fullRange);
         texImage2DTransparent();
         return IOSurfaceGetSeed(surface);
+    }
     }
 
     // Keep writers out while the pixels are copied into the texture.
