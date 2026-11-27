@@ -133,6 +133,8 @@ CA_EXPORT CAToneMapMode const CAToneMapModeIfSupported;
         NSString *_magnificationFilter;
         BOOL _needsDisplay;
         NSMutableDictionary *_animations;
+        // the keys of _animations in the order they were added (animations compose in that order)
+        NSMutableArray *_animationOrder;
         NSNumber *_textureId;
         CGColorRef _backgroundColor;
         CGColorRef _borderColor;

@@ -660,6 +660,7 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     NS_EXTRA(CALayer, self)->_minificationFilter = kCAFilterLinear;
     NS_EXTRA(CALayer, self)->_magnificationFilter = kCAFilterLinear;
     NS_EXTRA(CALayer, self)->_animations = [[NSMutableDictionary alloc] init];
+    NS_EXTRA(CALayer, self)->_animationOrder = [[NSMutableArray alloc] init];
     NS_EXTRA(CALayer, self)->_speed = 1;
     NS_EXTRA(CALayer, self)->_fillMode = [kCAFillModeRemoved copy];
 }
@@ -985,6 +986,7 @@ static BOOL isOpaqueBlack(CGColorRef color) {
     [NS_EXTRA(CALayer, self)->_layoutManager release];
     [NS_EXTRA(CALayer, self)->_constraints release];
     [NS_EXTRA(CALayer, self)->_animations release];
+    [NS_EXTRA(CALayer, self)->_animationOrder release];
     [NS_EXTRA(CALayer, self)->_minificationFilter release];
     [NS_EXTRA(CALayer, self)->_magnificationFilter release];
     [NS_EXTRA(CALayer, self)->_contentsFormat release];
@@ -1804,6 +1806,11 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 - (void) addAnimation: (CAAnimation *) animation forKey: (NSString *) key {
     // The animation is recorded for any layer, also one that is not part of a
     // hosted layer tree; the context, if there is one, starts driving it.
+    // Adding under a key in use replaces that animation; it then counts as added last.
+    if (key == nil)
+        key = [NSString stringWithFormat: @"%p", animation];
+    [NS_EXTRA(CALayer, self)->_animationOrder removeObject: key];
+    [NS_EXTRA(CALayer, self)->_animationOrder addObject: key];
     [NS_EXTRA(CALayer, self)->_animations setObject: animation forKey: key];
     [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
@@ -1814,14 +1821,19 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) removeAllAnimations {
     [NS_EXTRA(CALayer, self)->_animations removeAllObjects];
+    [NS_EXTRA(CALayer, self)->_animationOrder removeAllObjects];
 }
 
 - (void) removeAnimationForKey: (NSString *) key {
+    if (key == nil)
+        return;
     [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: key];
+    [NS_EXTRA(CALayer, self)->_animationOrder removeObject: key];
 }
 
+// In the order the animations were added.
 - (NSArray *) animationKeys {
-    return [NS_EXTRA(CALayer, self)->_animations allKeys];
+    return [[NS_EXTRA(CALayer, self)->_animationOrder copy] autorelease];
 }
 
 // A layer is a key-value coding container: it keeps a value for any key it has no property for, and

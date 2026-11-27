@@ -67,6 +67,9 @@ NSString *const kCAAnimationRotateAutoReverse = @"autoReverse";
 }
 
 - init {
+    // the defaults of +defaultValueForKey: (observed on macOS 26.7.3)
+    NS_EXTRA(CAAnimation, self)->_speed = 1;
+    NS_EXTRA(CAAnimation, self)->_removedOnCompletion = YES;
     NS_EXTRA(CAAnimation, self)->_duration = [CATransaction animationDuration];
     NS_EXTRA(CAAnimation, self)->_timingFunction = [[CATransaction animationTimingFunction] retain];
     return self;

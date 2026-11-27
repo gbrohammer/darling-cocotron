@@ -41,6 +41,7 @@ set(QuartzCore_sources
 	CATextLayer.m
 	CAMediaTimingFunction.m
 	CAPropertyAnimation.m
+	CAAnimationEvaluation.m
 	CARenderer.m
 	CATransactionGroup.m
 	CATransaction.m

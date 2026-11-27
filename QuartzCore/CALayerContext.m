@@ -7,6 +7,7 @@
 #import <QuartzCore/CAOpenGLLayer.h>
 #import "CALayerInternal.h"
 #import <OpenGL/CGLInternal.h>
+#import "CAAnimationEvaluation.h"
 #include <math.h>
 
 // The methods of CAMetalLayer used here. They are implemented for every
@@ -423,9 +424,14 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
     [self renderLayer: _layer];
 }
 
-static BOOL layerTreeNeedsAnotherFrame(CALayer *layer) {
-    if ([[layer animationKeys] count] > 0)
-        return YES;
+static BOOL layerTreeNeedsAnotherFrame(CALayer *layer, CFTimeInterval now) {
+    // Only animations that still change what is shown: one that holds a value
+    // (filling after its end, or WebKit's endless base animations) needs no frames.
+    for (NSString *key in [layer animationKeys]) {
+        CAAnimation *animation = [layer animationForKey: key];
+        if (animation != nil && CAAnimationNeedsFrames(animation, now))
+            return YES;
+    }
     // A Metal layer's frames arrive as presents from the app rather than as
     // layer-tree mutations, so the tree stays animation-free between them and the
     // animation check alone stops the timer after every present, costing a fresh
@@ -439,7 +445,7 @@ static BOOL layerTreeNeedsAnotherFrame(CALayer *layer) {
         [(CAOpenGLLayer *) layer isAsynchronous])
         return YES;
     for (CALayer *child in layer.sublayers)
-        if (layerTreeNeedsAnotherFrame(child))
+        if (layerTreeNeedsAnotherFrame(child, now))
             return YES;
     return NO;
 }
@@ -478,7 +484,7 @@ static BOOL layerTreeNeedsAnotherFrame(CALayer *layer) {
     // just drawn shows the final values: stop until an animation is added again,
     // or until a Metal layer has another present waiting to be composited,
     // or unless callbacks requested a subsequent frame while rendering or presenting this one.
-    if (!_renderRequested && !layerTreeNeedsAnotherFrame(_layer)) {
+    if (!_renderRequested && !layerTreeNeedsAnotherFrame(_layer, CACurrentMediaTime())) {
         [_timer invalidate];
         [_timer release];
         _timer = nil;

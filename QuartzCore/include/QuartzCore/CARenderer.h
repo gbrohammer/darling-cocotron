@@ -33,5 +33,7 @@ CA_EXPORT NSString *const kCARendererColorSpace;
 - (void) render;
 
 - (void) endFrame;
+- (void) addUpdateRect: (CGRect) rect;
+- (CGRect) updateBounds;
 
 @end
