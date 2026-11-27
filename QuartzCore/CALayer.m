@@ -68,10 +68,14 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
         NS_EXTRA(CALayer, self)->_textureId = nil;
     }
 
+    BOOL attached = context != nil && NS_EXTRA(CALayer, self)->_context != context;
     NS_EXTRA(CALayer, self)->_context = context;
     [NS_EXTRA(CALayer, self)->_sublayers makeObjectsPerformSelector: @selector(_setContext:)
                                 withObject: context];
     [NS_EXTRA(CALayer, self)->_mask _setContext: context];
+    // A layer (and its subtree) that joins a drawn tree is shown by the next frame.
+    if (attached)
+        [context startTimerIfNeeded];
 }
 
 - (id) _contentsForRendering: (CGRect *) rect {
@@ -121,6 +125,7 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
     [NS_EXTRA(CALayer, self)->_sublayers makeObjectsPerformSelector: @selector(_setContext:)
                                 withObject: NS_EXTRA(CALayer, self)->_context];
     [self setNeedsLayout];
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (id<CALayerDelegate>) delegate {
@@ -158,6 +163,7 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
 
 - (void) setAnchorPoint: (CGPoint) value {
     NS_EXTRA(CALayer, self)->_anchorPoint = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (CGPoint) position {
@@ -189,6 +195,7 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
     }
 
     NS_EXTRA(CALayer, self)->_position = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (CGRect) bounds {
@@ -407,6 +414,7 @@ static BOOL CALayerTransformIsAffine(CATransform3D t) {
     }
 
     NS_EXTRA(CALayer, self)->_opacity = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (BOOL) isOpaque {
@@ -601,6 +609,7 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     value = [value copy];
     [NS_EXTRA(CALayer, self)->_minificationFilter release];
     NS_EXTRA(CALayer, self)->_minificationFilter = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (NSString *) magnificationFilter {
@@ -611,6 +620,7 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     value = [value copy];
     [NS_EXTRA(CALayer, self)->_magnificationFilter release];
     NS_EXTRA(CALayer, self)->_magnificationFilter = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 // Shared by -init and -initWithLayer:. The latter must not call -init, or a
@@ -1282,6 +1292,7 @@ static void replaceColor(CGColorRef *slot, CGColorRef value) {
 
 - (void) setDoubleSided: (BOOL) value {
     NS_EXTRA(CALayer, self)->_doubleSided = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (BOOL) shouldRasterize {
@@ -1673,6 +1684,7 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setBeginTime: (CFTimeInterval) value {
     NS_EXTRA(CALayer, self)->_beginTime = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (CFTimeInterval) duration {
@@ -1689,6 +1701,7 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setTimeOffset: (CFTimeInterval) value {
     NS_EXTRA(CALayer, self)->_timeOffset = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (CFTimeInterval) repeatDuration {
@@ -1705,6 +1718,7 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 
 - (void) setSpeed: (float) value {
     NS_EXTRA(CALayer, self)->_speed = value;
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
 - (float) repeatCount {
@@ -1768,6 +1782,9 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
 }
 
 - (void) removeFromSuperlayer {
+    // The tree it leaves is drawn again without it.
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
+
     [NS_EXTRA(CALayer, self)->_superlayer _removeSublayer: self];
     NS_EXTRA(CALayer, self)->_superlayer = nil;
     [self _setContext: nil];

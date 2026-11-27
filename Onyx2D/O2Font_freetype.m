@@ -1,4 +1,5 @@
 #import <Onyx2D/O2Font_freetype.h>
+#include FT_ADVANCES_H
 #ifdef FREETYPE_PRESENT
 #import <Onyx2D/O2Encoding.h>
 
@@ -1246,18 +1247,38 @@ FT_Face O2FontFreeTypeFace(O2Font_freetype *self) {
 
 - (void) fetchAdvances {
     @synchronized(self) {
-        _advances = NSZoneMalloc(NULL, sizeof(NSInteger) * _numberOfGlyphs);
+        // Another thread may have filled the table while this one waited.
+        if (_advances != NULL)
+            return;
+        NSInteger *advances = NSZoneMalloc(NULL, sizeof(NSInteger) * (_numberOfGlyphs > 0 ? _numberOfGlyphs : 1));
 
         // Design-unit advances: unscaled and unhinted, so that scaling them to
-        // any point size gives the exact fractional advance.
-        for (O2Glyph glyph = 0; glyph < _numberOfGlyphs; glyph++) {
-            if (FT_Load_Glyph(_face, glyph,
-                              FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING |
-                                      FT_LOAD_IGNORE_TRANSFORM) == 0)
-                _advances[glyph] = _face->glyph->advance.x;
-            else
-                _advances[glyph] = 0;
+        // any point size gives the exact fractional advance. FT_Get_Advances
+        // reads them from the font's metrics table (hmtx) where it has one,
+        // without loading every glyph: a CJK font has tens of thousands, and
+        // loading them all took seconds for each fallback font a web page used.
+        // It loads the glyphs itself for a font without such a table.
+        FT_Fixed *fixed = _numberOfGlyphs > 0 ? NSZoneMalloc(NULL, sizeof(FT_Fixed) * _numberOfGlyphs) : NULL;
+        if (fixed != NULL &&
+            FT_Get_Advances(_face, 0, (FT_UInt) _numberOfGlyphs,
+                            FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING | FT_LOAD_IGNORE_TRANSFORM,
+                            fixed) == 0) {
+            for (O2Glyph glyph = 0; glyph < _numberOfGlyphs; glyph++)
+                advances[glyph] = (NSInteger) fixed[glyph];
+        } else {
+            for (O2Glyph glyph = 0; glyph < _numberOfGlyphs; glyph++) {
+                if (FT_Load_Glyph(_face, glyph,
+                                  FT_LOAD_NO_SCALE | FT_LOAD_NO_HINTING |
+                                          FT_LOAD_IGNORE_TRANSFORM) == 0)
+                    advances[glyph] = _face->glyph->advance.x;
+                else
+                    advances[glyph] = 0;
+            }
         }
+        if (fixed != NULL)
+            NSZoneFree(NULL, fixed);
+        // Published once complete: readers check the pointer without the lock.
+        __atomic_store_n(&_advances, advances, __ATOMIC_RELEASE);
     }
 }
 
