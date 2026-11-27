@@ -4,12 +4,12 @@
  * CTFontCopyVariationAxesInternal is undocumented; programs built against the macOS SDK use it
  * (Chromium's Blink font matcher on macOS 13+, third_party/blink/renderer/platform/fonts/mac/
  * font_matcher_mac.mm). That source describes it as the axes CTFontCopyVariationAxes gives, without
- * the localized axis names (WebKit commit 1842365d413e, Apple feedback FB13788219):
+ * localizing the axis names (WebKit commit 1842365d413e, Apple feedback FB13788219):
  * https://developer.apple.com/documentation/coretext/ctfontcopyvariationaxes(_:)
- *
- * For every installed font, the internal axes must match the public ones key by key except for
- * kCTFontVariationAxisNameKey, which the internal ones never carry; a font without axes gives no axes
- * from either. Prints SKIP for the variable-font part when no installed font has axes.
+ * Observed on macOS 27.2.1 (Skia, the system UI font): the same axes with the same keys as the public
+ * call, names included. Darling does not localize axis names, so for every installed font the internal
+ * axes must equal the public ones; a font without axes gives no axes from either. Prints SKIP for the
+ * variable-font part when no installed font has axes.
  *
  * Usage: coretext-variation-axes-internal
  * Prints PASS/FAIL/SKIP lines; exit status 1 on failure.
@@ -33,23 +33,6 @@ static CFIndex countOf(CFArrayRef axes)
 	return axes != NULL ? CFArrayGetCount(axes) : 0;
 }
 
-// Whether internal has the keys of public, with equal values, except for the name.
-static int sameExceptName(CFDictionaryRef public, CFDictionaryRef internal)
-{
-	const CFStringRef keys[] = {
-		kCTFontVariationAxisIdentifierKey, kCTFontVariationAxisMinimumValueKey,
-		kCTFontVariationAxisMaximumValueKey, kCTFontVariationAxisDefaultValueKey,
-		kCTFontVariationAxisHiddenKey,
-	};
-	for (size_t k = 0; k < sizeof keys / sizeof keys[0]; k++) {
-		CFTypeRef a = CFDictionaryGetValue(public, keys[k]);
-		CFTypeRef b = CFDictionaryGetValue(internal, keys[k]);
-		if ((a == NULL) != (b == NULL) || (a != NULL && !CFEqual(a, b)))
-			return 0;
-	}
-	return 1;
-}
-
 int main(void)
 {
 	CTFontCollectionRef collection = CTFontCollectionCreateFromAvailableFonts(NULL);
@@ -60,7 +43,7 @@ int main(void)
 	}
 
 	CFIndex variable = 0, plainAgree = 0, plain = 0;
-	int axesMatch = 1, noNames = 1, sameOrder = 1;
+	int axesMatch = 1, sameCount = 1, named = 1;
 	for (CFIndex i = 0; i < CFArrayGetCount(faces); i++) {
 		CTFontRef font = CTFontCreateWithFontDescriptor((CTFontDescriptorRef) CFArrayGetValueAtIndex(faces, i), 14, NULL);
 		if (font == NULL)
@@ -73,17 +56,13 @@ int main(void)
 				plainAgree++;
 		} else {
 			variable++;
-			if (countOf(internal) != countOf(public)) {
-				sameOrder = 0;
-			} else {
-				for (CFIndex a = 0; a < countOf(public); a++) {
-					CFDictionaryRef p = CFArrayGetValueAtIndex(public, a);
-					CFDictionaryRef n = CFArrayGetValueAtIndex(internal, a);
-					if (!sameExceptName(p, n))
-						axesMatch = 0;
-					if (CFDictionaryContainsKey(n, kCTFontVariationAxisNameKey))
-						noNames = 0;
-				}
+			if (countOf(internal) != countOf(public))
+				sameCount = 0;
+			else if (!CFEqual(public, internal))
+				axesMatch = 0;
+			for (CFIndex a = 0; a < countOf(public); a++) {
+				if (!CFDictionaryContainsKey(CFArrayGetValueAtIndex(public, a), kCTFontVariationAxisNameKey))
+					named = 0;
 			}
 		}
 		if (public != NULL)
@@ -97,9 +76,10 @@ int main(void)
 	if (variable == 0) {
 		printf("SKIP no installed variable font\n");
 	} else {
-		expect(sameOrder, "variable fonts: the internal call gives as many axes as the public one");
-		expect(axesMatch, "variable fonts: identifier, minimum, maximum, default and hidden match the public axes");
-		expect(noNames, "variable fonts: the internal axes carry no localized name");
+		expect(sameCount, "variable fonts: the internal call gives as many axes as the public one");
+		expect(axesMatch, "variable fonts: the internal axes equal the public ones");
+		if (!named)
+			printf("NOTE some public axes have no name\n");
 	}
 	CFRelease(faces);
 	CFRelease(collection);

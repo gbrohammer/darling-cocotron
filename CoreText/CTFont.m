@@ -1136,8 +1136,9 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
     printf("STUB %s\n", __PRETTY_FUNCTION__);
 }
 
-// The variation axes of the font, with their localized names when withNames is set.
-static CFArrayRef copyVariationAxes(CTFontRef font, BOOL withNames)
+// The variation axes of the font. Darling does not localize axis names: a name is the
+// font's own.
+static CFArrayRef copyVariationAxes(CTFontRef font)
 {
     O2Font_freetype *freeType = copyFreeTypeFont(font);
     NSArray *axes = [freeType copyVariationAxes];
@@ -1156,7 +1157,7 @@ static CFArrayRef copyVariationAxes(CTFontRef font, BOOL withNames)
                  forKey: (NSString *) kCTFontVariationAxisMaximumValueKey];
         [info setObject: [axis objectForKey: @"default"]
                  forKey: (NSString *) kCTFontVariationAxisDefaultValueKey];
-        NSString *name = withNames ? [axis objectForKey: @"name"] : nil;
+        NSString *name = [axis objectForKey: @"name"];
         if (name != nil)
             [info setObject: name forKey: (NSString *) kCTFontVariationAxisNameKey];
         // Only the hidden axes carry the key.
@@ -1171,20 +1172,20 @@ static CFArrayRef copyVariationAxes(CTFontRef font, BOOL withNames)
 
 CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
 {
-    return copyVariationAxes(font, YES);
+    return copyVariationAxes(font);
 }
 
-// Undocumented, and used by programs built against the macOS SDK (Chromium's Blink
-// font matcher, macOS 13+): the axes CTFontCopyVariationAxes() gives, without the
-// localized axis names, which makes it faster. Seen: Chromium's
-// third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm documents it as
-// such (citing WebKit commit 1842365d413e and Apple feedback FB13788219) and reads
-// only the identifier, minimum, maximum and default value keys.
+// Undocumented, and used by programs built against the macOS SDK (Chromium's Blink font
+// matcher, macOS 13+, third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm):
+// the axes CTFontCopyVariationAxes() gives, without localizing the axis names, which makes
+// it faster (WebKit commit 1842365d413e, Apple feedback FB13788219). Observed on macOS
+// 27.2.1: the same axes with the same keys as the public call, names included. Darling
+// does not localize names, so both give the same.
 CORETEXT_EXPORT CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font);
 
 CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font)
 {
-    return copyVariationAxes(font, NO);
+    return copyVariationAxes(font);
 }
 
 CFDictionaryRef CTFontCopyVariation(CTFontRef font)
