@@ -101,6 +101,10 @@ O2FontRegistrationResult O2FontRegisterFontFile(NSString *path);
 NSArray *O2FontCopyInstalledFaces(NSString *family, NSString *postScriptName,
                                   NSString *style, NSString *fullName);
 
+/* The file the font was loaded from, as guest code sees it (like the @"path" of
+ * O2FontCopyInstalledFaces), or nil for a font made from data. */
+NSString *O2FontCopySourceFilePath(O2Font_freetype *font);
+
 /* macOS always has a set of font families (Times, Helvetica, Lucida Grande, ...) that
  * applications name without checking that they exist. When family (compared without regard
  * to case) is one of them and no installed family has that name, returns the installed

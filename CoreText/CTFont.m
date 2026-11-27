@@ -726,6 +726,18 @@ CTFontDescriptorRef CTFontCopyFontDescriptor(CTFontRef font)
     NSDictionary *variation = (NSDictionary *) CTFontCopyVariation(font);
     if (variation != nil)
         [attributes setObject: variation forKey: (NSString *) kCTFontVariationAttribute];
+    // The file of an installed font is its URL (kCTFontURLAttribute, which
+    // kCTFontReferenceURLAttribute also answers). It is the font's own file, not
+    // one looked up by name afterwards: the name of a substituted face (the system
+    // font, a fallback fontconfig chose) need not find it. WebKit reads the
+    // reference URL of every installed font it records and does not expect NULL.
+    O2Font_freetype *freeTypeFont = copyFreeTypeFont(font);
+    NSString *sourcePath = O2FontCopySourceFilePath(freeTypeFont);
+    if (sourcePath != nil)
+        [attributes setObject: [NSURL fileURLWithPath: sourcePath] forKey: (NSString *) kCTFontURLAttribute];
+    [sourcePath release];
+    if (freeTypeFont != nil)
+        CGFontRelease((CGFontRef) freeTypeFont);
     [variation release];
     [name release];
     [family release];

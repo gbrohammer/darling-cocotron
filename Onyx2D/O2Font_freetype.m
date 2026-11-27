@@ -1,4 +1,8 @@
 #import <Onyx2D/O2Font_freetype.h>
+#import <objc/runtime.h>
+
+// The PostScript name a variation copy reports (see -copyWithVariations...).
+static char variationBasePostScriptNameKey;
 #include FT_ADVANCES_H
 #ifdef FREETYPE_PRESENT
 #import <Onyx2D/O2Encoding.h>
@@ -1106,10 +1110,20 @@ static NSString *variationAxisName(FT_Face face, FT_UInt nameID) {
     result->_sourcePath = [_sourcePath copy];
     result->_sourceFaceIndex = _sourceFaceIndex;
     result->_variation = settings;
+    // A copy with other variation values keeps the PostScript name of the font it was
+    // made from, as on macOS (27.2.1: .SFNS-Regular at weight 600 is still
+    // .SFNS-Regular), not the name FreeType makes for the instance (Family_600wght),
+    // which no installed face has.
+    NSString *baseName = [self copyPostScriptName];
+    objc_setAssociatedObject(result, &variationBasePostScriptNameKey, baseName, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [baseName release];
     return result;
 }
 
 - (NSString *) copyPostScriptName {
+    NSString *baseName = objc_getAssociatedObject(self, &variationBasePostScriptNameKey);
+    if (baseName != nil)
+        return [baseName copy];
     const char *name = FT_Get_Postscript_Name(_face);
     if (name == NULL)
         return [super copyPostScriptName];
@@ -1239,6 +1253,12 @@ static NSString *variationAxisName(FT_Face face, FT_UInt nameID) {
         }
     }
     return _coveredCharSet;
+}
+
+NSString *O2FontCopySourceFilePath(O2Font_freetype *self) {
+    if (self == nil || self->_sourcePath == nil)
+        return nil;
+    return [guestPathFromHostPath([self->_sourcePath fileSystemRepresentation]) copy];
 }
 
 FT_Face O2FontFreeTypeFace(O2Font_freetype *self) {
