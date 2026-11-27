@@ -103,12 +103,8 @@ void NSColorSetCatalogColor(NSColorListName catalogName, NSColorName colorName, 
 
 - (NSColor *) colorWithName: (NSString *) colorName {
     // The disabled text colour and the menu highlight are the values macOS 10.14 returns in the light
-    // appearance, converted to sRGB. There is no public menu background or menu text colour to read back; the
-    // menu text takes the label colour's value and the background is an estimate of the light menu material.
-    if ([colorName isEqual: @"menuBackgroundColor"])
-        return [NSColor colorWithSRGBRed: 0.945f green: 0.945f blue: 0.945f alpha: 1.0f];
-    if ([colorName isEqual: @"mainMenuBarColor"])
-        return [NSColor colorWithCalibratedWhite: 0.9 alpha: 1.0];
+    // appearance, converted to sRGB. The menu bar, menu background and menu text colours follow the appearance
+    // and are registered with their dark values in NSColor.m (registerDynamicSystemColor).
     if ([colorName isEqual: @"controlShadowColor"])
         return [NSColor darkGrayColor];
     if ([colorName isEqual: @"controlLightHighlightColor"])
@@ -120,8 +116,6 @@ void NSColorSetCatalogColor(NSColorListName catalogName, NSColorName colorName, 
         return [NSColor colorWithSRGBRed: 0.666667f green: 0.666667f blue: 0.666667f alpha: 1.0f];
     if ([colorName isEqual: @"selectedTextColor"])
         return [NSColor whiteColor];
-    if ([colorName isEqual: @"menuItemTextColor"])
-        return [NSColor colorWithSRGBRed: 0.0f green: 0.0f blue: 0.0f alpha: 0.847f];
     if ([colorName isEqual: @"selectedMenuItemTextColor"])
         return [NSColor whiteColor];
     if ([colorName isEqual: @"selectedMenuItemColor"])

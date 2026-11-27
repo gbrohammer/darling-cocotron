@@ -861,6 +861,22 @@ void NSColorInitializeDynamicSystemColors(void) {
                                                                     constantWhite(1.0, 0.047));
     registerDynamicSystemColor(@"disabledControlTextColor", [NSColor colorWithSRGBRed: 0.0f green: 0.0f blue: 0.0f alpha: 0.247f], constantWhite(1.0, 0.247));
     registerDynamicSystemColor(@"highlightColor", [NSColor colorWithGenericGamma22White: 1.0f alpha: 1.0f], constantWhite(0.706, 1.0));
+
+    // QUIRK: macOS has no menu bar, menu background or menu text colour, public or private: menus are a
+    // material composited by the window server. Menu item text is labelColor (black / white at 0.847) and the
+    // highlight is the same in both appearances. The opaque stand-in for the menu material here is
+    // windowBackgroundColor (DarlingDisplay's light values are estimates of the light material), so that the
+    // main menu strip in a window follows the desktop's dark theme.
+    // Evidence: black-box reads on macOS 27.2.1 of every NSColor class method with "menu" in its name and of
+    // labelColor and windowBackgroundColor in Aqua and DarkAqua (tier 2; notes/macos-observations/
+    // menu-colors.md in the mac-teams project).
+    // Test: appkit-appearance-theme.m (menu colours)
+    registerDynamicSystemColor(@"menuItemTextColor", [NSColor colorWithSRGBRed: 0.0f green: 0.0f blue: 0.0f alpha: 0.847f],
+                                                    [NSColor colorWithSRGBRed: 1.0f green: 1.0f blue: 1.0f alpha: 0.847f]);
+    registerDynamicSystemColor(@"mainMenuBarColor", [NSColor colorWithCalibratedWhite: 0.9 alpha: 1.0],
+                                                   constantRGB(0.196, 0.196, 0.196, 1.0));
+    registerDynamicSystemColor(@"menuBackgroundColor", [NSColor colorWithSRGBRed: 0.945f green: 0.945f blue: 0.945f alpha: 1.0f],
+                                                      constantRGB(0.196, 0.196, 0.196, 1.0));
     NSColor *dynamicAccent = [NSColor colorWithName: @"controlAccentColor" dynamicProvider: ^NSColor *(NSAppearance *appearance) {
         id val = [[NSUserDefaults standardUserDefaults] objectForKey: @"AppleAccentColor"];
         NSInteger code = (val != nil) ? [val integerValue] : 4;

@@ -318,6 +318,25 @@ int main(int argc, char **argv)
         }];
 
         CHECK(lightTextW < 0.1 && darkTextW > 0.9);
+
+        // Menu colours follow the appearance (macOS 27.2.1: menu text is labelColor; the bar and menus take
+        // windowBackgroundColor as their opaque stand-in in Darling)
+        NSColor *menuText = [NSColor menuItemTextColor];
+        NSColor *menuBar = [NSColor colorWithCatalogName: @"System" colorName: @"mainMenuBarColor"];
+        NSColor *menuBackground = [NSColor colorWithCatalogName: @"System" colorName: @"menuBackgroundColor"];
+        __block CGFloat menuTextLight = 1, menuTextDark = 0, menuBarLight = 0, menuBarDark = 1, menuBgDark = 1;
+        [aqua performAsCurrentDrawingAppearance: ^{
+            menuTextLight = [[menuText colorUsingColorSpace: [NSColorSpace sRGBColorSpace]] redComponent];
+            menuBarLight = [[menuBar colorUsingColorSpace: [NSColorSpace sRGBColorSpace]] redComponent];
+        }];
+        [darkAqua performAsCurrentDrawingAppearance: ^{
+            menuTextDark = [[menuText colorUsingColorSpace: [NSColorSpace sRGBColorSpace]] redComponent];
+            menuBarDark = [[menuBar colorUsingColorSpace: [NSColorSpace sRGBColorSpace]] redComponent];
+            menuBgDark = [[menuBackground colorUsingColorSpace: [NSColorSpace sRGBColorSpace]] redComponent];
+        }];
+        CHECK(menuTextLight < 0.1 && menuTextDark > 0.9);
+        CHECK(menuBarLight > 0.8 && menuBarDark < 0.3);
+        CHECK(menuBgDark < 0.3);
         CHECK(lightCtrlW > 0.8);
         (void) darkCtrlW;
         CHECK(fabs(lightWinR - 0.925) < 0.01 && fabs(darkWinR - 0.196) < 0.01);
