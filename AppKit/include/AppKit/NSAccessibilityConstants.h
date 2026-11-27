@@ -104,6 +104,14 @@ APPKIT_EXPORT NSString *const NSAccessibilitySearchButtonAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilitySearchMenuAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityWindowsAttribute;
 
+APPKIT_EXPORT NSString *const NSAccessibilitySearchCurrentElementKey;
+APPKIT_EXPORT NSString *const NSAccessibilitySearchDirectionKey;
+APPKIT_EXPORT NSString *const NSAccessibilitySearchIdentifiersKey;
+APPKIT_EXPORT NSString *const NSAccessibilitySearchResultsLimitKey;
+APPKIT_EXPORT NSString *const NSAccessibilitySearchTextKey;
+APPKIT_EXPORT NSString *const NSAccessibilitySearchDirectionNext;
+APPKIT_EXPORT NSString *const NSAccessibilitySearchDirectionPrevious;
+
 APPKIT_EXPORT NSString *const NSAccessibilityColumnCountAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityOrderedByRowAttribute;
 APPKIT_EXPORT NSString *const NSAccessibilityRowCountAttribute;
