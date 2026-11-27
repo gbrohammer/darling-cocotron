@@ -387,12 +387,16 @@ static void randr(Display *display) {
     free(monitors);
 }
 
-static double scaleWith(double preferred, const char *gdk, const char **source) {
+static double scaleWithDPI(double preferred, const char *gdk, double dpi, const char **source) {
     if (gdk)
         setenv("GDK_SCALE", gdk, 1);
     else
         unsetenv("GDK_SCALE");
-    return X11ScaleChoose(preferred, source);
+    return X11ScaleChoose(preferred, dpi, source);
+}
+
+static double scaleWith(double preferred, const char *gdk, const char **source) {
+    return scaleWithDPI(preferred, gdk, 0, source);
 }
 
 static void scale(void) {
@@ -408,6 +412,14 @@ static void scale(void) {
     CHECK(scaleWith(0, "2x", &source) == 1 && source == NULL, "trailing junk is ignored");
     CHECK(scaleWith(0, "nan", &source) == 1 && source == NULL, "a non-finite GDK_SCALE is ignored");
     CHECK(scaleWith(0, "", &source) == 1 && source == NULL, "an empty GDK_SCALE is ignored");
+    // Xft.dpi: KDE Plasma's 1.7 scale is 163 DPI (96 * 1.7, rounded by KWin)
+    CHECK(fabs(scaleWithDPI(0, NULL, 163, &source) - 163.0 / 96) < 1e-9 && source && !strcmp(source, "Xft.dpi"),
+          "Xft.dpi 163: scale 163/96");
+    CHECK(scaleWithDPI(0, NULL, 96, &source) == 1 && source == NULL, "Xft.dpi 96 is 1x");
+    CHECK(scaleWithDPI(0, NULL, 72, &source) == 1 && source == NULL, "Xft.dpi under 96 is ignored");
+    CHECK(scaleWithDPI(0, "2", 163, &source) == 2 && !strcmp(source, "GDK_SCALE"), "GDK_SCALE wins over Xft.dpi");
+    CHECK(scaleWithDPI(1.5, NULL, 163, &source) == 1.5 && !strcmp(source, "preference"), "the preference wins over Xft.dpi");
+    CHECK(scaleWithDPI(0, NULL, NAN, &source) == 1 && source == NULL, "a non-finite Xft.dpi is ignored");
     unsetenv("GDK_SCALE");
 }
 

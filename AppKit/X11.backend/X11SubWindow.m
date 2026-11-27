@@ -147,9 +147,10 @@
                       device.size.width, device.size.height);
 }
 
-// A subwindow draws at the display's scale, like the window that holds it.
+// A subwindow's drawable is in the window system's pixels: the device scale of the window that holds it
+// (the layers' contents are rendered at the application scale and drawn into these pixels).
 - (CGFloat) backingScaleFactor {
-    return [_parent backingScaleFactor];
+    return [_parent _deviceScale];
 }
 
 // The pixel size of this window's own drawable (not its parent's), whole pixels
@@ -165,7 +166,7 @@
 // The layer's frame (points, lower left origin, relative to this window's content) in the
 // pixels of the child window, whose origin is at the upper left.
 - (O2Rect) metalDeviceRectForFrame: (CGRect) frame {
-    CGFloat scale = [_parent backingScaleFactor];
+    CGFloat scale = [_parent _deviceScale];
     CGFloat top = _drawableFrame.size.height - CGRectGetMaxY(frame);
     O2Rect device;
     device.origin.x = floor(frame.origin.x * scale + 0.5);

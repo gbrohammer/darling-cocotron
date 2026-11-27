@@ -185,6 +185,24 @@ static XIC createInputContext(XIM xim, Window window, XIMCallback callbacks[4], 
 }
 @end
 
+// A whole-number backing scale for a device scale: 1 up to 1, else the device scale rounded up (a hair
+// above a whole number, as 2.0001 from a DPI that is not exact, stays that number).
+CGFloat X11ApplicationBackingScale(CGFloat deviceScale) {
+    if (!(deviceScale > 1))
+        return 1;
+    return ceil(deviceScale - 0.01);
+}
+
+// Whether two frames (points) are the same window system geometry: equal once rounded to whole device pixels.
+static BOOL X11FrameMatchesInDevicePixels(O2Rect a, O2Rect b, CGFloat scale) {
+    if (!(scale > 0))
+        scale = 1;
+    return lround(a.origin.x * scale) == lround(b.origin.x * scale) &&
+           lround(a.origin.y * scale) == lround(b.origin.y * scale) &&
+           lround(a.size.width * scale) == lround(b.size.width * scale) &&
+           lround(a.size.height * scale) == lround(b.size.height * scale);
+}
+
 @implementation X11Window
 
 #pragma mark - Input method composition
@@ -341,7 +359,7 @@ static void preeditCaretCallback(XIC ic, XPointer clientData, XPointer callData)
         return;
 
     rect = [window convertRectFromScreen: rect];
-    CGFloat scale = [self backingScaleFactor];
+    CGFloat scale = [self _deviceScale];
     // The bottom-left corner of the caret rectangle: the baseline side, in X's device pixels.
     NSPoint spot = [self transformPoint: NSMakePoint(NSMinX(rect), NSMinY(rect))];
     XPoint point = { (short) lround(spot.x * scale), (short) lround(spot.y * scale) };
@@ -838,7 +856,7 @@ static const int X11ChromelessCornerRadius = 5;
     if (!_chromeless || _context == nil || _invisibleWithoutCompositor)
         return;
     CGFloat width = _frame.size.width, height = _frame.size.height, radius = X11ChromelessCornerRadius;
-    CGFloat line = 1.0 / [self backingScaleFactor];
+    CGFloat line = 1.0 / [self _deviceScale];
     CGFloat inset = line / 2;
     if (width < 2 * radius + 2 || height < 2 * radius + 2)
         return;
@@ -1574,7 +1592,7 @@ static BOOL X11WindowManagerSupports(Display *display, const char *name) {
 // Device pixels from the top-left corner of the window, as X delivers them, to
 // window coordinates in points with y up, as AppKit reports them.
 - (NSPoint) logicalPoint: (NSPoint) devicePoint {
-    CGFloat scale = [self backingScaleFactor];
+    CGFloat scale = [self _deviceScale];
     return [self transformPoint: NSMakePoint(devicePoint.x / scale,
                                              devicePoint.y / scale)];
 }
@@ -1616,6 +1634,12 @@ static void X11WindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *ev
         // A pure move is reported too, and every pixel of a drag: the delegate is told whether the size changed
         // (resizing the background view, resetting the cursor rects and saving the frame is not for a move).
         O2Rect frame = NSRectFromCGRect(event->rect);
+        // At a fractional scale the window system's geometry is the frame rounded to whole device pixels, and
+        // converting it back gives points a little off the frame the application set. Reporting those makes an
+        // application that keeps its frame in device pixels (Microsoft Teams) set it again, one pixel off
+        // again, without end. Geometry that is the current frame in device pixels keeps the frame as it is.
+        if (X11FrameMatchesInDevicePixels(frame, _frame, [self _deviceScale]))
+            frame = _frame;
         [self invalidateContextWithNewSize: frame.size];
         _frame = frame;
         [_delegate platformWindow: self frameChanged: [self frame] didSize: event->resized];
@@ -1695,11 +1719,23 @@ static void X11WindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *ev
     [_deviceDictionary addEntriesFromDictionary: entries];
 }
 
-// Device pixels per point, as the window system's window has it.
-- (CGFloat) backingScaleFactor {
+// Device pixels per point, as the window system's window has it: what places the window and maps
+// between points and the window system's pixels. It may be fractional (Xft.dpi 163 is 1.698).
+- (CGFloat) _deviceScale {
     if (_cgsWindow != nil)
         return [_cgsWindow toplevelBackingScaleFactor];
     return [(X11Display *) [NSDisplay currentDisplay] backingScale];
+}
+
+// The scale applications see and render at: the device scale rounded up to a whole number, as macOS has.
+// macOS backing scales are always whole numbers; for a display set between them (a "looks like"
+// resolution) applications render at 2x and the window server scales the result to the display. Here the
+// compositor does that: layer contents and IOSurfaces rendered at this scale are drawn into the window's
+// device pixels, which follow -_deviceScale. Applications that keep window geometry in pixels (Microsoft
+// Teams) assume a whole-number scale and never settle at a fractional one.
+// Test: tests/appkit-window-fractional-scale-frame.m
+- (CGFloat) backingScaleFactor {
+    return X11ApplicationBackingScale([self _deviceScale]);
 }
 
 // Points to the device pixels the window system takes, rounded as its window is: origins to the nearest

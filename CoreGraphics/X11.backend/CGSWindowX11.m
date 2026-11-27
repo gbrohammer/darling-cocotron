@@ -926,8 +926,17 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
 	if (!_toplevel)
 		return kCGErrorIllegalArgument;
 
-	_toplevelRoot = [self _rootPointsForFrame: frame];
-	[self _placeToplevel];
+	// A frame that is the window's present geometry in device pixels is only taken in points: the window
+	// manager answers every configure request with a ConfigureNotify (ICCCM 4.1.5), also one that changes
+	// nothing, and AppKit's layout sets the frame it already has again on such a report; at a fractional
+	// scale, where points and pixels never match exactly, that never ended.
+	// Test: tests/appkit-window-fractional-scale-frame.m
+	CGRect root = [self _rootPointsForFrame: frame];
+	BOOL samePixels = CGRectEqualToRect([self _deviceRectForRootPoints: root],
+	                                    [self _deviceRectForRootPoints: _toplevelRoot]);
+	_toplevelRoot = root;
+	if (!samePixels)
+		[self _placeToplevel];
 	return kCGSErrorSuccess;
 }
 

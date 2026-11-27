@@ -407,7 +407,7 @@ static unsigned X11ThirdLevelModifier(XkbDescPtr desc, unsigned group)
 	XkbFreeKeyboard(desc, XkbAllComponentsMask, True);
 }
 
-static CGFloat backingScaleFactor(void);
+static CGFloat backingScaleFactor(Display* display);
 
 // The main monitor's rectangle in root coordinates. Without RandR, or with no
 // active output, the root window stands in, as in AppKit's X11 backend.
@@ -427,7 +427,7 @@ static CGFloat backingScaleFactor(void);
 					monitors[mainIndex].width, monitors[mainIndex].height};
 			free(monitors);
 
-			_primaryScale = backingScaleFactor();
+			_primaryScale = backingScaleFactor(_display);
 			_primaryRootValid = YES;
 		}
 		return _primaryRoot;
@@ -1666,10 +1666,35 @@ static int ignoreBadWindowWhileOrdering(Display* display, XErrorEvent* errorEven
 	}
 }
 
-// X11 has no scale protocol: the scale is the user's setting or the session's GDK_SCALE (see
-// X11ScaleChoose()), read each time the displays are, so that a change of the setting is seen when the
+// The Xft.dpi resource of the X server's RESOURCE_MANAGER property (what xrdb loads), 0 when it is not set.
+static double resourceDPI(Display* display)
+{
+	const char* resources = display != NULL ? XResourceManagerString(display) : NULL;
+	if (resources == NULL)
+		return 0;
+	for (const char* line = resources; *line != '\0'; )
+	{
+		const char* end = strchr(line, '\n');
+		size_t length = end != NULL ? (size_t) (end - line) : strlen(line);
+		if (length > 8 && strncmp(line, "Xft.dpi:", 8) == 0)
+		{
+			char value[32];
+			size_t n = length - 8 < sizeof(value) - 1 ? length - 8 : sizeof(value) - 1;
+			memcpy(value, line + 8, n);
+			value[n] = '\0';
+			char* parsed;
+			double dpi = strtod(value, &parsed);
+			return parsed != value ? dpi : 0;
+		}
+		line += length + (end != NULL ? 1 : 0);
+	}
+	return 0;
+}
+
+// X11 has no scale protocol: the scale is the user's setting, the session's GDK_SCALE or the desktop's Xft.dpi
+// (see X11ScaleChoose()), read each time the displays are, so that a change of the setting is seen when the
 // layout changes.
-static CGFloat backingScaleFactor(void)
+static CGFloat backingScaleFactor(Display* display)
 {
 	double preferred = 0;
 	CFPropertyListRef value = CFPreferencesCopyAppValue(CFSTR("X11BackingScale"), CFSTR("org.darlinghq.AppKit"));
@@ -1680,11 +1705,19 @@ static CGFloat backingScaleFactor(void)
 		CFRelease(value);
 	}
 	const char* source = NULL;
-	return (CGFloat) X11ScaleChoose(preferred, &source);
+	return (CGFloat) X11ScaleChoose(preferred, resourceDPI(display), &source);
 }
 
-// Width and Height are in points, like CGDisplayModeGetWidth/Height; PixelWidth and PixelHeight carry the
-// mode's size in device pixels (the RandR mode size), which the points are derived from with the backing scale.
+// The whole-number scale applications render at for a device scale (as -[X11Window backingScaleFactor]).
+static CGFloat applicationScale(CGFloat scale)
+{
+	return scale > 1 ? ceil(scale - 0.01) : 1;
+}
+
+// Width and Height are the mode's size in points; PixelWidth and PixelHeight the size of its backing store at the
+// applications' whole-number scale, as macOS reports a HiDPI "looks like" mode (a mode that looks like 1440 x 900
+// has a pixel width of 2880, whatever the panel's own pixels). The window system's pixels of the mode are the
+// screen's native frame.
 static NSDictionary* modeInfoToDictionary(const XRRModeInfo* mi, int depth, CGFloat scale)
 {
 	double rate = 0;
@@ -1697,8 +1730,8 @@ static NSDictionary* modeInfoToDictionary(const XRRModeInfo* mi, int depth, CGFl
 		@"Height": @((unsigned) lround(mi->height / scale)),
 		@"Depth": @(depth),
 		@"RefreshRate": @(rate),
-		@"PixelWidth": @(mi->width),
-		@"PixelHeight": @(mi->height),
+		@"PixelWidth": @((unsigned) (lround(mi->width / scale) * applicationScale(scale))),
+		@"PixelHeight": @((unsigned) (lround(mi->height / scale) * applicationScale(scale))),
 	};
 }
 
@@ -1718,8 +1751,8 @@ static NSDictionary* modeInfoToDictionary(const XRRModeInfo* mi, int depth, CGFl
 		@"Width": @((unsigned) lround(width / scale)),
 		@"Height": @((unsigned) lround(height / scale)),
 		@"Depth": @(DefaultDepthOfScreen(screen)),
-		@"PixelWidth": @(width),
-		@"PixelHeight": @(height),
+		@"PixelWidth": @((unsigned) (lround(width / scale) * applicationScale(scale))),
+		@"PixelHeight": @((unsigned) (lround(height / scale) * applicationScale(scale))),
 	} ];
 	cgScreen.currentMode = 0;
 	return @[ cgScreen ];
@@ -1730,7 +1763,7 @@ static NSDictionary* modeInfoToDictionary(const XRRModeInfo* mi, int depth, CGFl
 // array: the mode functions address the output by that index.
 -(NSArray<CGSScreen*>*) buildScreens
 {
-	CGFloat scale = backingScaleFactor();
+	CGFloat scale = backingScaleFactor(_display);
 	int count = 0, primary = -1;
 	X11Monitor* monitors = X11MonitorsCopy(_display, &count, &primary);
 	if (monitors == NULL || count == 0 || primary < 0)
@@ -2042,7 +2075,7 @@ static void crtcBoundingBox(Display* display, XRRScreenResources* resources, RRC
 {
 	if (![self cursorIsVisible])
 		return [self _blankCursorMade];
-	CGFloat scale = backingScaleFactor();
+	CGFloat scale = backingScaleFactor(_display);
 	CGSCursor* cursor = [self cursor];
 	if (cursor != nil)
 		return (Cursor) (uintptr_t) [cursor nativeCursorFor: self scale: scale];

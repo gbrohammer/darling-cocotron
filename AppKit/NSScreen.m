@@ -176,11 +176,15 @@ static NSString *monitorNameFromEDID(NSData *edid) {
     return 1.0;
 }
 
-// The device pixels per point of the display this screen is made from.
+// The pixels per point applications render at on this screen: a whole number, as on macOS. A display
+// whose device scale is between whole numbers (Xft.dpi 163 is 1.698) gets the next one, and windows are
+// drawn at it and scaled to the display by the compositor (see -[X11Window backingScaleFactor]).
 - (CGFloat) backingScaleFactor {
     CGFloat scale = NS_EXTRA(NSScreen, self)->_backingScale;
 
-    return scale >= 1.0 ? scale : 1.0;
+    if (!(scale > 1.0))
+        return 1.0;
+    return ceil(scale - 0.01);
 }
 
 // Whether the output's primaries contain the gamut. The window system reports them in the color

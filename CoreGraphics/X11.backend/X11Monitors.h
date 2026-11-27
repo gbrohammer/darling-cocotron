@@ -158,12 +158,15 @@ static inline X11Point X11CGPointToRoot(X11Frame primaryRoot, X11Point point) {
 
 /* The backing scale factor (device pixels per point) for the X11 backends. X11 has no scale protocol, so the value
  * is taken from the user's setting, `preferred` (a positive number; pass 0 when none is set), else from the GDK_SCALE
- * environment variable that desktop sessions export for the same purpose, else it is 1. The panel's physical size is
- * not used: a 4K panel reports about 140 DPI and a 13" 1x panel about 190, so DPI says nothing about whether the
+ * environment variable that desktop sessions export for the same purpose, else from the desktop's logical DPI, the
+ * Xft.dpi X resource (`resourceDPI`, 0 when none), as dpi / 96, else it is 1. Xft.dpi is the X11 convention for the
+ * desktop's scale: KDE Plasma sets it to 96 times the scale (also for XWayland clients, which KWin lets scale
+ * themselves), and Qt, GTK and Chromium (so Electron and WebView2) scale by it. The panel's physical size is not
+ * used: a 4K panel reports about 140 DPI and a 13" 1x panel about 190, so physical DPI says nothing about whether the
  * display is scaled. An unparsable, non-finite or sub-1 value is ignored rather than trusted. Fractional scales are
  * honoured; window geometry is integral, so points are rounded to whole device pixels where X is called. *source
- * is set to "preference" or "GDK_SCALE" for the value used, or NULL for the default. */
-static inline double X11ScaleChoose(double preferred, const char **source) {
+ * is set to "preference", "GDK_SCALE" or "Xft.dpi" for the value used, or NULL for the default. */
+static inline double X11ScaleChoose(double preferred, double resourceDPI, const char **source) {
     *source = NULL;
     if (isfinite(preferred) && preferred >= 1) {
         *source = "preference";
@@ -177,6 +180,10 @@ static inline double X11ScaleChoose(double preferred, const char **source) {
             *source = "GDK_SCALE";
             return parsed;
         }
+    }
+    if (isfinite(resourceDPI) && resourceDPI > 96) {
+        *source = "Xft.dpi";
+        return resourceDPI / 96;
     }
     return 1;
 }

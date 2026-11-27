@@ -33,6 +33,9 @@
 // Posted, with the window as the object, after its backing pixels were flushed.
 extern NSString *const X11WindowBackingDidFlushNotification;
 
+// The whole-number backing scale applications get for a device scale (1.698 -> 2).
+CGFloat X11ApplicationBackingScale(CGFloat deviceScale);
+
 @interface X11Window : CGWindow {
     int _level; // TODO: care about this value
     Display *_display;
@@ -113,7 +116,10 @@ extern NSString *const X11WindowBackingDidFlushNotification;
 - (NSPoint) logicalPoint: (NSPoint) devicePoint;
 
 // Device pixels per point, as the window system's window has it (it keeps the window's size in points when the
-// scale changes, and tells the delegate).
+// scale changes, and tells the delegate). May be fractional.
+- (CGFloat) _deviceScale;
+
+// The scale applications render at: -_deviceScale rounded up to a whole number, as on macOS.
 - (CGFloat) backingScaleFactor;
 
 - (void) setWindowIcon;
