@@ -1317,17 +1317,35 @@ static void displayLayerTreeIfNeeded(CALayer *layer) {
 }
 
 - (void) render {
-    [NS_EXTRA(CARenderer, self)->_rootLayer layoutIfNeeded];
-    displayLayerTreeIfNeeded(NS_EXTRA(CARenderer, self)->_rootLayer);
+    [self _renderLayerTree: NS_EXTRA(CARenderer, self)->_rootLayer offset: CGPointZero clear: YES];
+}
+
+- (void) _renderLayerTree: (CALayer *) root offset: (CGPoint) offset clear: (BOOL) clear {
+    [root layoutIfNeeded];
+    if (root != nil)
+        displayLayerTreeIfNeeded(root);
 
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
+    glTranslatef(offset.x, offset.y, 0);
 
-    glClearColor(0, 0, 0, NS_EXTRA(CARenderer, self)->_clearsToTransparent ? 0 : 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    [self _drawBackdrop];
+    if (clear) {
+        glClearColor(0, 0, 0, NS_EXTRA(CARenderer, self)->_clearsToTransparent ? 0 : 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        // The backdrop fills the drawable wherever the trees are.
+        glLoadIdentity();
+        [self _drawBackdrop];
+        // The backdrop leaves the projection matrix selected.
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+        glTranslatef(offset.x, offset.y, 0);
+    }
+    if (root == nil) {
+        glFlush();
+        return;
+    }
 
     // Painter's order instead of depth testing: every layer used to get z+1,
     // which put layers nested two or more deep outside the [-1, 1] depth range
@@ -1351,10 +1369,10 @@ static void displayLayerTreeIfNeeded(CALayer *layer) {
     memcpy(clip.box, callerBox, sizeof(callerBox));
     glGetIntegerv(GL_MAX_CLIP_PLANES, &clip.maxPlanes);
 
-    [self _renderLayer: NS_EXTRA(CARenderer, self)->_rootLayer
+    [self _renderLayer: root
             currentTime: CACurrentMediaTime()
           parentOpacity: 1.0
-          parentFlipped: [NS_EXTRA(CARenderer, self)->_rootLayer.superlayer contentsAreFlipped]
+          parentFlipped: [root.superlayer contentsAreFlipped]
                    clip: &clip];
 
     if (callerScissor)

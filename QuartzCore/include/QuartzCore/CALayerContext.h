@@ -25,6 +25,11 @@
     // The swap interval last set for the Metal layers in the tree, or -1.
     GLint _swapInterval;
     BOOL _renderInProgress;
+    // The root layer trees of one window are composited together, in the order of their views, as macOS
+    // does: the first context of the window owns the drawable and draws every member's tree into it. A
+    // member that does not own it has a compositor (not retained) and no subwindow of its own.
+    CALayerContext *_compositor;
+    NSArray *_members; // the owner's: every member, itself included, back to front
 }
 
 @property(readonly) CGLContextObj glContext;
@@ -35,6 +40,12 @@
 - (void) setLayer: (CALayer *) layer;
 - (void) setHidden: (BOOL) hidden;
 - (void) setSubwindow: (CGSubWindow*) subwindow;
+// Compositing with the other root layer trees of the window (see the instance variables). The owner gets
+// the members in drawing order; the others get the owner (nil: the context draws only its own tree).
+- (void) setCompositor: (CALayerContext *) owner;
+- (void) setCompositingMembers: (NSArray *) members;
+- (CGRect) frame;
+- (BOOL) isHidden;
 // The native child window the tree is drawn into, and the root of that tree.
 - (CGSubWindow*) subwindow;
 - (CALayer*) layer;

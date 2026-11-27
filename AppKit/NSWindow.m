@@ -52,6 +52,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSTrackingArea.h>
 #import <AppKit/NSView.h>
 #import <AppKit/NSWindow-Private.h>
+#import <QuartzCore/CALayerContext.h>
 #import <AppKit/NSViewController-Private.h>
 #import <AppKit/NSLinkedOnOrAfter.h>
 #import <AppKit/NSWindow.h>
@@ -983,6 +984,7 @@ static NSString *menuBarStylePreference(void) {
     // its separator tracking adapter, asks for the undo manager and so the delegate).
     [_backgroundView _setWindow: nil];
     objc_storeWeak(&NS_EXTRA(NSWindow, self)->_weakDelegate, nil);
+    [NS_EXTRA(NSWindow, self)->_layerRootViews release];
     for (NSUInteger i = 0; i < 3; i++)
         [NS_EXTRA(NSWindow, self)->_standardWindowButtons[i] release];
     [NS_EXTRA(NSWindow, self)->_animations release];
@@ -5442,6 +5444,98 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 
 - (void) dirtyRect: (NSRect) rect {
     [[self platformWindow] dirtyRect: rect];
+}
+
+#pragma mark Root layer trees
+
+// A layer-backed view whose superview has no layer is the root of a layer tree, drawn by its own
+// CALayerContext. A window can have several (Microsoft Teams' meeting window: a native video view and the
+// web content in front of it). macOS composites them, in the order of their views, so that one that is
+// transparent in places shows those behind it; here the first view's context owns the native child window
+// and draws every tree into it, back to front (see CALayerContext's compositing). One native window per
+// tree, as before, stacked them without blending: the front one hid the others completely.
+
+static NSMutableArray *layerRootViews(NSWindow *self) {
+    if (NS_EXTRA(NSWindow, self)->_layerRootViews == nil)
+        NS_EXTRA(NSWindow, self)->_layerRootViews = [NSMutableArray new];
+    return NS_EXTRA(NSWindow, self)->_layerRootViews;
+}
+
+static CALayerContext *contextAtIndex(NSArray *views, NSUInteger index) {
+    return [[[views objectAtIndex: index] nonretainedObjectValue] _layerContext];
+}
+
+// Back to front: a view is drawn before its subviews, and its subviews in order.
+static void collectInDrawingOrder(NSView *view, NSSet *wanted, NSMutableArray *result) {
+    NSValue *key = [NSValue valueWithNonretainedObject: view];
+    if ([wanted containsObject: key])
+        [result addObject: key];
+    for (NSView *subview in [view subviews])
+        collectInDrawingOrder(subview, wanted, result);
+}
+
+- (void) _layerContextOrderMayHaveChanged {
+    NSArray *views = NS_EXTRA(NSWindow, self)->_layerRootViews;
+    if ([views count] == 0)
+        return;
+    CALayerContext *owner = contextAtIndex(views, 0);
+    if ([views count] == 1) {
+        [owner setCompositingMembers: nil];
+        return;
+    }
+    NSView *top = [self contentView];
+    while ([top superview] != nil)
+        top = [top superview];
+    NSMutableArray *ordered = [NSMutableArray array];
+    collectInDrawingOrder(top, [NSSet setWithArray: views], ordered);
+    // Views on their way out of the window are drawn last until they leave.
+    for (NSValue *key in views)
+        if (![ordered containsObject: key])
+            [ordered addObject: key];
+    NSMutableArray *contexts = [NSMutableArray arrayWithCapacity: [ordered count]];
+    for (NSValue *key in ordered) {
+        CALayerContext *context = [[key nonretainedObjectValue] _layerContext];
+        if (context != nil)
+            [contexts addObject: context];
+    }
+    [owner setCompositingMembers: contexts];
+}
+
+- (void) _attachLayerContextOfView: (NSView *) view {
+    CALayerContext *context = [view _layerContext];
+    NSMutableArray *views = layerRootViews(self);
+    NSValue *key = [NSValue valueWithNonretainedObject: view];
+    if (context == nil || [views containsObject: key])
+        return;
+    [views addObject: key];
+    if ([views count] == 1) {
+        [context setCompositor: nil];
+        [context setSubwindow: [self _createSubWindowWithFrame: [context frame]]];
+    } else
+        [context setCompositor: contextAtIndex(views, 0)];
+    [self _layerContextOrderMayHaveChanged];
+}
+
+- (void) _detachLayerContextOfView: (NSView *) view {
+    NSMutableArray *views = NS_EXTRA(NSWindow, self)->_layerRootViews;
+    NSUInteger index = [views indexOfObject: [NSValue valueWithNonretainedObject: view]];
+    if (index == NSNotFound)
+        return;
+    CALayerContext *context = [view _layerContext];
+    [views removeObjectAtIndex: index];
+    if (index == 0 && [views count] > 0) {
+        // The next view's context takes the native window over and draws the others.
+        CALayerContext *owner = contextAtIndex(views, 0);
+        CGSubWindow *subwindow = [[[context subwindow] retain] autorelease];
+        [context setCompositingMembers: nil];
+        [context setSubwindow: nil];
+        [owner setCompositor: nil];
+        [owner setSubwindow: subwindow];
+        for (NSUInteger i = 1; i < [views count]; i++)
+            [contextAtIndex(views, i) setCompositor: owner];
+    } else if (index > 0)
+        [context setCompositor: nil];
+    [self _layerContextOrderMayHaveChanged];
 }
 
 - (CGSubWindow *) _createSubWindowWithFrame: (CGRect) frame {

@@ -675,6 +675,8 @@ typedef struct __VFlags {
     }
     [_layer release];
 
+    if (NS_EXTRA(NSView, self)->_layerContext != nil)
+        [_window _detachLayerContextOfView: self];
     [NS_EXTRA(NSView, self)->_layerContext invalidate];
     [NS_EXTRA(NSView, self)->_layerContext release];
 
@@ -1873,12 +1875,16 @@ static int setWindowDepth;
         [NSViewController _willPerformAppearanceTransitions: appearance];
         [self viewWillMoveToWindow: window];
 
+        // A root layer tree leaves the old window's composition before it goes to the new one.
+        if (NS_EXTRA(NSView, self)->_layerContext != nil && _window != window)
+            [_window _detachLayerContextOfView: self];
+
         _window = window;
 
         if (NS_EXTRA(NSView, self)->_layerContext && _window == nil) {
             [self _removeLayerFromSuperlayer];
         } else if (NS_EXTRA(NSView, self)->_layerContext) {
-            [NS_EXTRA(NSView, self)->_layerContext setSubwindow: [_window _createSubWindowWithFrame: layerContextFrame(self)]];
+            [_window _attachLayerContextOfView: self];
             [self _updateLayerVisibility];
         } else if (_layer != nil && _window != nil) {
             [self _addLayerToSuperlayer];
@@ -2795,8 +2801,14 @@ static char inputContextKey;
     return [NSViewBackingLayer layer];
 }
 
+- (CALayerContext *) _layerContext {
+    return NS_EXTRA(NSView, self)->_layerContext;
+}
+
 - (void) _removeLayerFromSuperlayer {
     [_layer removeFromSuperlayer];
+    if (NS_EXTRA(NSView, self)->_layerContext != nil)
+        [_window _detachLayerContextOfView: self];
     [NS_EXTRA(NSView, self)->_layerContext invalidate];
     [NS_EXTRA(NSView, self)->_layerContext release];
     NS_EXTRA(NSView, self)->_layerContext = nil;
@@ -2822,7 +2834,7 @@ static char inputContextKey;
         NS_EXTRA(NSView, self)->_layerContext = [[CALayerContext alloc] initWithFrame: layerContextFrame(self)];
         [NS_EXTRA(NSView, self)->_layerContext setLayer: _layer];
         if (_window) {
-            [NS_EXTRA(NSView, self)->_layerContext setSubwindow: [_window _createSubWindowWithFrame: layerContextFrame(self)]];
+            [_window _attachLayerContextOfView: self];
             [self _updateLayerVisibility];
         }
     }
@@ -2850,6 +2862,8 @@ static char inputContextKey;
 // subviews, so that the view that is last in -subviews is drawn on top. Other
 // sublayers of the view's layer (added by the application) keep their places.
 - (void) _synchronizeSublayerOrder {
+    // The root layer trees among the subviews are composited in their order too.
+    [_window _layerContextOrderMayHaveChanged];
     if (_layer == nil)
         return;
 

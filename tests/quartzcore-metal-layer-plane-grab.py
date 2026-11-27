@@ -17,6 +17,11 @@ import subprocess
 import sys
 
 
+# --points WIDTH (before the title): the coordinates are window points, the window being WIDTH points wide;
+# they are scaled to the window's pixels.
+POINTS_WIDTH = None
+
+
 def points(argv):
     triples = argv[2:]
     return [(triples[i], int(triples[i + 1]), int(triples[i + 2])) for i in range(0, len(triples) - 2, 3)]
@@ -107,16 +112,27 @@ def x11(title, wanted):
     x.XTranslateCoordinates(display, window, root, 0, 0, ctypes.byref(ox), ctypes.byref(oy), ctypes.byref(child))
     print("x11-subwindows %d" % count(window))
     all_planes = (1 << 64) - 1 if ctypes.sizeof(ctypes.c_ulong) == 8 else (1 << 32) - 1
+    # The window itself is read (with its child windows): on Xwayland the root window cannot be.
+    scale = 1.0
+    if POINTS_WIDTH:
+        attributes = (ctypes.c_int * 64)()  # larger than XWindowAttributes
+        x.XGetWindowAttributes.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+        x.XGetWindowAttributes(display, window, ctypes.byref(attributes))
+        scale = attributes[2] / POINTS_WIDTH  # XWindowAttributes starts x, y, width, height
     for label, px, py in wanted:
-        image = x.XGetImage(display, root, ox.value + px, oy.value + py, 1, 1, all_planes, 2)  # ZPixmap
+        image = x.XGetImage(display, window, int(px * scale), int(py * scale), 1, 1, all_planes, 2)  # ZPixmap
         value = x.XGetPixel(image, 0, 0) & 0xFFFFFF
         print("pixel %s %06X" % (label, value))
         # XDestroyImage is a macro; the image is freed with the process
 
 
 def main():
+    global POINTS_WIDTH
+    if len(sys.argv) > 2 and sys.argv[1] == "--points":
+        POINTS_WIDTH = float(sys.argv[2])
+        del sys.argv[1:3]
     if len(sys.argv) < 2:
-        sys.exit("usage: %s <window title> (<label> <x> <y>)..." % sys.argv[0])
+        sys.exit("usage: %s [--points WIDTH] <window title> (<label> <x> <y>)..." % sys.argv[0])
     wanted = points(sys.argv)
     if os.environ.get("SWAYSOCK"):
         sway(sys.argv[1], wanted)

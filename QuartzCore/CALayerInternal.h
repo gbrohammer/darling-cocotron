@@ -77,6 +77,10 @@ static inline BOOL CALayerIsInFlippedViewSpace(CALayer *parent, CALayer *child) 
 // Clear to transparent rather than opaque black before drawing, for frames
 // that are composited again elsewhere.
 - (void) _setClearsToTransparent: (BOOL) value;
+// Draws a layer tree (the renderer's own, or another root of the same window: see CALayerContext's
+// compositing) moved by offset points; clear: first clears and draws the backdrop, as -render does,
+// otherwise it is blended over what is drawn already. A nil layer only clears.
+- (void) _renderLayerTree: (CALayer *) layer offset: (CGPoint) offset clear: (BOOL) clear;
 // An image drawn over the cleared drawable before the layers, for a drawable that cannot
 // blend with what is behind it (nil for none; retained). Fills the drawable.
 - (void) _setBackdropImage: (CGImageRef) image;

@@ -76,13 +76,97 @@
     // autorelease pool); it must not keep covering the window meanwhile.
     [_subwindow hide];
     [_subwindow release];
+    [_members release];
     [_layer release];
     [super dealloc];
 }
 
+#pragma mark Compositing with the window's other layer trees
+
+- (CGRect) frame {
+    return _frame;
+}
+
+- (BOOL) isHidden {
+    return _hidden;
+}
+
+// What the owner's drawable covers: the frames of all members (its own frame without members).
+- (CGRect) _drawableFrame {
+    if ([_members count] < 2)
+        return _frame;
+    CGRect frame = CGRectNull;
+    for (CALayerContext *member in _members)
+        frame = CGRectUnion(frame, member->_frame);
+    return frame;
+}
+
+// The owner's subwindow is shown while any member is.
+- (void) _updateSubwindowVisibility {
+    BOOL visible = !_hidden;
+    for (CALayerContext *member in _members)
+        visible = visible || !member->_hidden;
+    if (visible)
+        [_subwindow show];
+    else
+        [_subwindow hide];
+}
+
+// A member was added, removed, moved, resized, shown or hidden.
+- (void) _membersChanged {
+    [_subwindow setFrame: [self _drawableFrame]];
+    [self _updateSubwindowVisibility];
+    if (_layer != nil && _cglWindow != NULL)
+        [self startTimerIfNeeded];
+}
+
+static void takeTextureIds(CALayer *layer, NSMutableArray *ids)
+{
+    NSNumber *texture = [layer _textureId];
+    if (texture != nil) {
+        [ids addObject: texture];
+        [layer _setTextureId: nil];
+    }
+    for (CALayer *child in layer.sublayers)
+        takeTextureIds(child, ids);
+}
+
+- (void) setCompositor: (CALayerContext *) owner {
+    if (owner == self)
+        owner = nil;
+    if (owner == _compositor)
+        return;
+    // The tree's textures are objects of the GL context that drew it: that one deletes them, and the
+    // context that draws the tree from now on makes its own.
+    if (_layer != nil) {
+        CALayerContext *drawer = _compositor != nil ? _compositor : self;
+        takeTextureIds(_layer, drawer->_deleteTextureIds);
+    }
+    _compositor = owner;
+    if (owner != nil) {
+        [_members release];
+        _members = nil;
+        [self setSubwindow: nil];
+    }
+}
+
+- (void) setCompositingMembers: (NSArray *) members {
+    if ([members count] < 2)
+        members = nil;
+    [_members release];
+    _members = [members copy];
+    [self _membersChanged];
+}
+
+#pragma mark -
+
 - (void) setFrame: (CGRect) rect {
     _frame = rect;
-    [_subwindow setFrame: _frame];
+    if (_compositor != nil) {
+        [_compositor _membersChanged];
+        return;
+    }
+    [_subwindow setFrame: [self _drawableFrame]];
 
     // The tree may have been set up before there was anything to draw it on.
     if (_layer != nil && _cglWindow != NULL)
@@ -108,14 +192,14 @@
 // A transparent or hidden root layer still has a native child window.
 - (void) setHidden: (BOOL) hidden {
     _hidden = hidden;
-    if (hidden) {
-        [_subwindow hide];
-    } else {
-        [_subwindow show];
-        // Nothing was drawn while it was hidden.
-        if (_layer != nil)
-            [self startTimerIfNeeded];
+    if (_compositor != nil) {
+        [_compositor _membersChanged];
+        return;
     }
+    [self _updateSubwindowVisibility];
+    // Nothing was drawn while it was hidden.
+    if (!hidden && _layer != nil)
+        [self startTimerIfNeeded];
 }
 
 // The pixels beneath the subwindow were redrawn: the layers blend with them again.
@@ -162,7 +246,7 @@
         [oldSubwindow hide];
     [oldSubwindow release];
 
-    [_subwindow setFrame: _frame];
+    [_subwindow setFrame: [self _drawableFrame]];
 }
 
 - (void) invalidate {
@@ -306,7 +390,7 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
 
     GLint width, height;
     GLsizei pixelWidth, pixelHeight;
-    if (!drawableSizes(_subwindow, _frame.size, &width, &height, &pixelWidth,
+    if (!drawableSizes(_subwindow, [self _drawableFrame].size, &width, &height, &pixelWidth,
                        &pixelHeight))
         return;
 
@@ -412,10 +496,35 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
         [_renderer _setClearsToTransparent: YES];
     CGImageRelease(backdrop);
 
-    [_renderer render];
+    if ([_members count] < 2) {
+        [_renderer render];
+        return;
+    }
+    // The members' trees back to front, each where its view is: the first over the backdrop, the
+    // others blended over what is drawn before them.
+    CGRect drawable = [self _drawableFrame];
+    BOOL first = YES;
+    for (CALayerContext *member in _members) {
+        if (member->_hidden || member->_layer == nil)
+            continue;
+        if (member != self) {
+            [self assignTextureIdsToLayerTree: member->_layer];
+            [self prepareMetalLayersInLayerTree: member->_layer];
+        }
+        CGPoint offset = CGPointMake(member->_frame.origin.x - drawable.origin.x,
+                                     member->_frame.origin.y - drawable.origin.y);
+        [_renderer _renderLayerTree: member->_layer offset: offset clear: first];
+        first = NO;
+    }
+    if (first)
+        [_renderer _renderLayerTree: nil offset: CGPointZero clear: YES];
 }
 
 - (void) render {
+    if (_compositor != nil) {
+        [_compositor render];
+        return;
+    }
     [self updateDrawable];
     // Without a window surface, attaching would leave the context without a
     // drawable and the tree would be drawn into nothing.
@@ -521,6 +630,11 @@ static BOOL layerTreeNeedsAnotherFrame(CALayer *layer, CFTimeInterval now) {
 }
 
 - (void) deleteTextureId: (NSNumber *) textureId {
+    // The textures of a member's tree are the owner's.
+    if (_compositor != nil) {
+        [_compositor deleteTextureId: textureId];
+        return;
+    }
     if (textureId != nil)
         [_deleteTextureIds addObject: textureId];
 }
@@ -540,6 +654,10 @@ static GLint metalLayerSwapInterval(CALayer *layer) {
 }
 
 - (void) flush {
+    if (_compositor != nil) {
+        [_compositor flush];
+        return;
+    }
     if (_cglWindow == NULL)
         return;
 

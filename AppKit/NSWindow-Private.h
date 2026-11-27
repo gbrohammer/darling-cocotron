@@ -25,8 +25,21 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 // style flag for private windows (that NSApp doesn't have to know about)
 #define NSAppKitPrivateWindow 0x8000000
 
+@class CALayerContext;
+
+@interface NSView (NSLayerContext)
+// The context of the view's layer when it is the root of a layer tree (the view has a layer and its
+// superview none), or nil.
+- (CALayerContext *) _layerContext;
+@end
+
 @interface NSWindow (NSWindow_private)
 - (CGWindow *) platformWindow;
+// The root layer trees of the window (see NSWindow.m): a view's context joins when it gets a native
+// window to draw into and leaves before it goes away; the order follows the views.
+- (void) _attachLayerContextOfView: (NSView *) view;
+- (void) _detachLayerContextOfView: (NSView *) view;
+- (void) _layerContextOrderMayHaveChanged;
 // Whether a window with this style mask shows nothing of a title bar of its
 // own; the window system then gives it no frame either.
 - (BOOL) _hasInvisibleTitlebarForStyleMask: (NSUInteger) styleMask;

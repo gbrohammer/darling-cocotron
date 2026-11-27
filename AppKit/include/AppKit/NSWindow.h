@@ -337,6 +337,9 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
         // a window that outlives its delegate must not message the freed object. Set when
         // the delegate's class allows weak references; _delegate keeps the plain pointer.
         id _weakDelegate;
+        // The views whose layers are roots of layer trees (NSValue, not retained), in the order they
+        // came; the first one's context owns the native window they are composited into.
+        NSMutableArray *_layerRootViews;
         BOOL _delegateIsWeak;
         BOOL _hidesOnDeactivate;
         BOOL _hiddenForDeactivate;
