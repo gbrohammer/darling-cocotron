@@ -139,6 +139,8 @@ CA_EXPORT CAToneMapMode const CAToneMapModeIfSupported;
         // layers are placed by AppKit; other sublayers of a flipped view's layer are
         // in a top-down space, as on macOS (see -[CALayer _setViewLayerFlipped:]).
         BOOL _isViewLayer;
+        // The IOSurface (contents) this layer has marked in use, while it is shown (see updateSurfaceUse)
+        void *_surfaceInUse;
         BOOL _viewFlipped;
         NSNumber *_textureId;
         CGColorRef _backgroundColor;

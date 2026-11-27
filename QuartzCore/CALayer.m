@@ -61,6 +61,37 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
     return NS_EXTRA(CALayer, self)->_context;
 }
 
+// An IOSurface that a layer of a window shows is in use (IOSurfaceIsInUse): the window server holds it, and a
+// producer that recycles its surfaces (Chromium's software compositor, SoftwareOutputDeviceMac::BeginPaint)
+// draws only into one that is not. Here the compositor is in the application, so the layer marks its contents
+// surface in use (the use count is shared between processes) while it is attached to a window's layer tree,
+// and unmarks it when the contents change, the layer leaves the tree or goes away. Without it Chromium painted
+// into the surface on screen and half-drawn frames showed (flicker on start, scrolling).
+// Evidence: on macOS 27.2.1 a surface becomes in use once it is the contents of a layer in a window, and is not
+// for a layer in no window (black-box, notes/macos-observations/iosurface-in-use.md in the mac-teams project).
+// GUESS: macOS kept the surface in use after the contents changed in that test, whose window was never
+// composited; the window server releases it once it no longer shows it, which is when it is unmarked here.
+// Test: tests/quartzcore-iosurface-in-use.m
+static void updateSurfaceUse(CALayer *layer) {
+    id contents = NS_EXTRA(CALayer, layer)->_contents;
+    IOSurfaceRef wanted = NULL;
+    if (NS_EXTRA(CALayer, layer)->_context != nil && contents != nil &&
+        CFGetTypeID((CFTypeRef) contents) == IOSurfaceGetTypeID())
+        wanted = (IOSurfaceRef) contents;
+    IOSurfaceRef current = (IOSurfaceRef) NS_EXTRA(CALayer, layer)->_surfaceInUse;
+    if (wanted == current)
+        return;
+    if (wanted != NULL) {
+        CFRetain(wanted);
+        IOSurfaceIncrementUseCount(wanted);
+    }
+    if (current != NULL) {
+        IOSurfaceDecrementUseCount(current);
+        CFRelease(current);
+    }
+    NS_EXTRA(CALayer, layer)->_surfaceInUse = wanted;
+}
+
 - (void) _setContext: (CALayerContext *) context {
     if (NS_EXTRA(CALayer, self)->_context != context) {
         [NS_EXTRA(CALayer, self)->_context deleteTextureId: NS_EXTRA(CALayer, self)->_textureId];
@@ -70,6 +101,7 @@ NSString *const CAToneMapModeIfSupported = @"ifSupported";
 
     BOOL attached = context != nil && NS_EXTRA(CALayer, self)->_context != context;
     NS_EXTRA(CALayer, self)->_context = context;
+    updateSurfaceUse(self);
     [NS_EXTRA(CALayer, self)->_sublayers makeObjectsPerformSelector: @selector(_setContext:)
                                 withObject: context];
     [NS_EXTRA(CALayer, self)->_mask _setContext: context];
@@ -472,6 +504,7 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     value = [value retain];
     [NS_EXTRA(CALayer, self)->_contents release];
     NS_EXTRA(CALayer, self)->_contents = value;
+    updateSurfaceUse(self);
     [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
@@ -978,6 +1011,12 @@ static BOOL isOpaqueBlack(CGColorRef color) {
 }
 
 - (void) dealloc {
+    // A layer that goes no longer shows its surface.
+    if (NS_EXTRA(CALayer, self)->_surfaceInUse != NULL) {
+        IOSurfaceDecrementUseCount((IOSurfaceRef) NS_EXTRA(CALayer, self)->_surfaceInUse);
+        CFRelease((IOSurfaceRef) NS_EXTRA(CALayer, self)->_surfaceInUse);
+        NS_EXTRA(CALayer, self)->_surfaceInUse = NULL;
+    }
     for (CALayer *layer in NS_EXTRA(CALayer, self)->_sublayers)
         NS_EXTRA(CALayer, layer)->_superlayer = nil;
     [NS_EXTRA(CALayer, self)->_sublayers release];
