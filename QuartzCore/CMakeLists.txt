@@ -44,6 +44,7 @@ set(QuartzCore_sources
 	CARenderer.m
 	CATransactionGroup.m
 	CATransaction.m
+	CAWebKitSPI.m
 	CATransform3D.m
 	CATransition.m
 	CAValueFunction.m

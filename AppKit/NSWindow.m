@@ -1,3 +1,4 @@
+#import <objc/runtime.h>
 /* Copyright (c) 2006-2007 Christopher J. W. Lloyd <cjwl@objc.net>
                  2009 Markus Hitter <mah@jump-ing.de>
 
@@ -2712,6 +2713,8 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     return YES;
 }
 
+static char newFirstResponderKey, oldFirstResponderKey;
+
 - (BOOL) makeFirstResponder: (NSResponder *) responder {
     if (_firstResponder == responder) {
         return YES;
@@ -2724,13 +2727,24 @@ static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen) {
     // a field editor forgets its control once it resigns, so find the control first
     NSView *previousView = [NSView _focusRingViewForResponder: _firstResponder];
 
-    if (![_firstResponder resignFirstResponder]) {
+    // While the responders change, -_newFirstResponderAfterResigning tells the old one
+    // which responder follows it, and -_oldFirstResponderBeforeBecoming tells the new one
+    // which one it follows (WebKit asks, to tell focus moving within a web view from focus
+    // leaving it).
+    NSResponder *previousResponder = _firstResponder;
+    objc_setAssociatedObject(self, &newFirstResponderKey, responder, OBJC_ASSOCIATION_ASSIGN);
+    BOOL resigned = [_firstResponder resignFirstResponder];
+    objc_setAssociatedObject(self, &newFirstResponderKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    if (!resigned) {
         return NO;
     }
 
     _firstResponder = responder;
 
-    if ([_firstResponder becomeFirstResponder]) {
+    objc_setAssociatedObject(self, &oldFirstResponderKey, previousResponder, OBJC_ASSOCIATION_ASSIGN);
+    BOOL became = [_firstResponder becomeFirstResponder];
+    objc_setAssociatedObject(self, &oldFirstResponderKey, nil, OBJC_ASSOCIATION_ASSIGN);
+    if (became) {
         [self textInputFirstResponderChanged];
         // the focus rings of both views are drawn by their superviews
         [previousView _focusRingStateChanged];
@@ -5834,6 +5848,18 @@ NSString * const NSBackingPropertyOldColorSpaceKey = @"NSBackingPropertyOldColor
 // resize snapshots: nil says that none is held, which WebKit handles (it then does not wait).
 - (void (^)(void)) _holdResizeSnapshotWithReason: (NSString *) reason {
     return nil;
+}
+
+// The responder -makeFirstResponder: is making first while the current one resigns; nil
+// at other times.
+- (NSResponder *) _newFirstResponderAfterResigning {
+    return objc_getAssociatedObject(self, &newFirstResponderKey);
+}
+
+// The responder that was first while -makeFirstResponder: makes another one become first;
+// nil at other times.
+- (NSResponder *) _oldFirstResponderBeforeBecoming {
+    return objc_getAssociatedObject(self, &oldFirstResponderKey);
 }
 
 // The window's text-formatting inspector bar, shown above rich text views that ask for one.
