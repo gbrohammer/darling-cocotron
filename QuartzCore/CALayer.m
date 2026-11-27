@@ -467,6 +467,19 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }
 
+// Undocumented: tells the layer that its contents object, which it keeps, now holds
+// different pixels. Programs built against the macOS SDK call it when they hand the
+// layer the IOSurface it already shows after drawing a new frame into it (Chromium's
+// ui/accelerated_widget_mac/display_ca_layer_tree.mm does, instead of setting the
+// contents again). Forget the uploaded texture so that the next frame uploads the
+// contents again, whatever the surface's seed says, and schedule that frame.
+- (void) setContentsChanged {
+    if (NS_EXTRA(CALayer, self)->_contents == nil)
+        return;
+    [self _setTextureContents: nil];
+    [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
+}
+
 - (CGFloat) contentsScale {
     return NS_EXTRA(CALayer, self)->_contentsScale;
 }
