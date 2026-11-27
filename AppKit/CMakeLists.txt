@@ -245,6 +245,7 @@ set(AppKit_sources
 	NSMenu.subproj/NSMenuItem.m
 	NSMenuItemBadge.m
 	NSMenu.subproj/NSCarbonMenuImpl.m
+	NSMenu.subproj/_NSServicesMenuUpdater.m
 
 	NSPathControl.m
 	NSSound.m
