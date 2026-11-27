@@ -32,6 +32,32 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 + (BOOL) hasMainMenuForStyleMask: (NSUInteger) styleMask;
 @end
 
+// Neither view takes clicks itself: a press on the transparent title bar goes to the content
+// under it (or moves the window, see -_mouseDownMovesWindow:), only the buttons take theirs.
+@interface NSTitlebarView : NSView
+@end
+
+@implementation NSTitlebarView
+
+- (NSView *) hitTest: (NSPoint) point {
+    NSView *hit = [super hitTest: point];
+    return hit == self ? nil : hit;
+}
+
+@end
+
+@interface NSTitlebarContainerView : NSView
+@end
+
+@implementation NSTitlebarContainerView
+
+- (NSView *) hitTest: (NSPoint) point {
+    NSView *hit = [super hitTest: point];
+    return hit == self ? nil : hit;
+}
+
+@end
+
 @implementation NSThemeFrame
 
 - (BOOL) isOpaque {
@@ -146,13 +172,38 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     [contentView setFrame: contentFrame];
 }
 
-// The standard buttons go at the top left of the title bar area, 7, 27 and 47
-// points from the left edge and 3 points below the top, as on Mac OS X
-// 10.14.4 (black-box: -[NSButton frame] of the window's buttons in window
-// coordinates; macOS 26.7.3 puts its 14 point buttons at 9, 32 and 55, 9
-// points below the top).
-static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
-    return NSMakeRect(NSMinX(bounds) + 7 + 20 * kind, NSMaxY(bounds) - 3 - 16, 14, 16);
+// Where the standard buttons live, as on macOS 27.2.1 (black-box: the superview chain of
+// -standardWindowButton: of a titled window, notes/macos-observations/title-bar-buttons.md in
+// the mac-teams project): an NSTitlebarView filling an NSTitlebarContainerView, which spans the
+// top of the frame view, 32 points tall, neither flipped. The buttons are 14 points square at
+// x = 9, 32 and 55, y = 9 in the title bar view. Applications that draw their own title bar
+// (Microsoft Teams, Electron apps) move the buttons with -setFrameOrigin: in title bar
+// coordinates, so the buttons must be there, not in the frame view.
+// Test: tests/appkit-window-standard-buttons.m
+static const CGFloat NSTitlebarContainerHeight = 32;
+
+static NSRect standardButtonFrame(NSWindowButton kind) {
+    return NSMakeRect(9 + 23 * kind, 9, 14, 14);
+}
+
+// The title bar container, made when the frame first shows buttons.
+- (NSView *) _titlebarView {
+    for (NSView *view in _subviews)
+        if ([view isKindOfClass: [NSTitlebarContainerView class]])
+            return [[view subviews] firstObject];
+    NSRect bounds = [self bounds];
+    NSTitlebarContainerView *container = [[NSTitlebarContainerView alloc]
+            initWithFrame: NSMakeRect(NSMinX(bounds), NSMaxY(bounds) - NSTitlebarContainerHeight,
+                                      NSWidth(bounds), NSTitlebarContainerHeight)];
+    [container setAutoresizingMask: NSViewWidthSizable | NSViewMinYMargin];
+    NSTitlebarView *titlebar = [[NSTitlebarView alloc]
+            initWithFrame: NSMakeRect(0, 0, NSWidth(bounds), NSTitlebarContainerHeight)];
+    [titlebar setAutoresizingMask: NSViewWidthSizable | NSViewHeightSizable];
+    [container addSubview: titlebar];
+    [titlebar release];
+    [self addSubview: container positioned: NSWindowAbove relativeTo: nil];
+    [container release];
+    return titlebar;
 }
 
 - (void) _updateStandardWindowButtons {
@@ -165,28 +216,28 @@ static NSRect standardButtonFrame(NSWindowButton kind, NSRect bounds) {
         NSButton *button = [window standardWindowButton: kind];
         if (button == nil)
             continue;
+        BOOL ours = [[[button superview] superview] superview] == self;
         if (!shown) {
-            if ([button superview] == self)
+            if (ours)
                 [button removeFromSuperview];
         } else if ([button superview] == nil) {
             // Placed once: the application may move them afterwards.
-            [button setFrame: standardButtonFrame(kind, [self bounds])];
-            [button setAutoresizingMask: NSViewMaxXMargin | NSViewMinYMargin];
-            [self addSubview: button positioned: NSWindowAbove relativeTo: nil];
+            [button setFrame: standardButtonFrame(kind)];
+            [button setAutoresizingMask: NSViewMaxXMargin | NSViewMaxYMargin];
+            [[self _titlebarView] addSubview: button];
         }
     }
 }
 
-// The buttons stay in front of the content, also of a content view set after
-// they were shown.
+// The title bar stays in front of the content, also of a content view set after the buttons
+// were shown.
 - (void) didAddSubview: (NSView *) subview {
     [super didAddSubview: subview];
 
-    Class buttonClass = NSClassFromString(@"NSStandardWindowButton");
-    if ([subview isKindOfClass: buttonClass])
+    if ([subview isKindOfClass: [NSTitlebarContainerView class]])
         return;
     for (NSView *view in [[_subviews copy] autorelease])
-        if ([view isKindOfClass: buttonClass])
+        if ([view isKindOfClass: [NSTitlebarContainerView class]])
             [self addSubview: view positioned: NSWindowAbove relativeTo: nil];
 }
 

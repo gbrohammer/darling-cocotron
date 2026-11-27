@@ -8,9 +8,14 @@
 // titlebarAppearsTransparent) shows no title bar, but still shows its close,
 // miniaturize and zoom buttons over the content, unless they are hidden. With
 // no window manager frame around such a window, AppKit shows them itself:
-//   - -standardWindowButton: returns buttons in the window's frame view, in
-//     front of the content view, at the top left (14 by 16 points, 7, 27 and
-//     47 points from the left and 3 below the top, as on Mac OS X 10.14.4);
+//   - -standardWindowButton: returns buttons in a title bar view (an NSTitlebarView
+//     in an NSTitlebarContainerView in the window's frame view, 32 points tall
+//     at the top, neither flipped), in front of the content view, 14 points
+//     square at x = 9, 32 and 55, y = 9 in the title bar view: 9 points below
+//     the window's top (as on macOS 27.2.1);
+//   - an application that moves a button with -setFrameOrigin: moves it within
+//     the title bar: (20, 5) is 5 points above the title bar's bottom edge, at
+//     the top of the window (Microsoft Teams draws its own title bar this way);
 //   - their target is the window; each is enabled when the style mask has the
 //     matching bit (closable, miniaturizable, resizable);
 //   - they draw (a coloured disc), and a hidden one does not;
@@ -24,6 +29,8 @@
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#import <objc/runtime.h>
 
 static int failures;
 #define CHECK(cond, ...) do { if (cond) printf("PASS "); else { printf("FAIL "); failures++; } printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -118,8 +125,15 @@ static void checkButtons(NSWindow *window, NSUInteger mask, BOOL closeHidden) {
         if (button == nil)
             continue;
         NSRect r = [button convertRect: [button bounds] toView: nil];
-        CHECK([button superview] == frameView, "%s %s: in the frame view", name, kinds[kind]);
-        CHECK(NSEqualRects(r, NSMakeRect(7 + 20 * kind, NSHeight(frame) - 19, 14, 16)),
+        NSView *titlebar = [button superview];
+        CHECK(titlebar != nil && [[titlebar superview] superview] == frameView &&
+                  !strcmp(object_getClassName(titlebar), "NSTitlebarView") &&
+                  !strcmp(object_getClassName([titlebar superview]), "NSTitlebarContainerView"),
+              "%s %s: in the title bar view of the frame view", name, kinds[kind]);
+        CHECK(![titlebar isFlipped] && NSEqualRects([[titlebar superview] frame],
+                                                     NSMakeRect(0, NSHeight([frameView bounds]) - 32, NSWidth([frameView bounds]), 32)),
+              "%s %s: title bar 32 points tall at the top, not flipped", name, kinds[kind]);
+        CHECK(NSEqualRects(r, NSMakeRect(9 + 23 * kind, NSHeight(frame) - 23, 14, 14)),
               "%s %s: at %g,%g %gx%g in the window", name, kinds[kind], r.origin.x, r.origin.y, r.size.width,
               r.size.height);
         CHECK([button target] == window, "%s %s: targets the window", name, kinds[kind]);
@@ -146,6 +160,14 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         double seconds = argc > 1 ? atof(argv[1]) : 30;
         [NSApplication sharedApplication];
+        // Darling: without a global menu, menus go into the windows and the desktop decorates every
+        // titled window (+[NSWindow _usesDesktopDecorations]); AppKit then draws no title bar of its
+        // own, which is what this test is about.
+        if ([(id) [NSWindow class] performSelector: @selector(_usesInWindowMenuBar)]) {
+            printf("SKIP no global menu: the desktop decorates the windows\nREADY 0\n");
+            fflush(stdout);
+            return 0;
+        }
         Watcher *watcher = [Watcher new];
         NSUInteger fullSize = standard | NSWindowStyleMaskFullSizeContentView;
         NSUInteger closableOnly = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView;
@@ -172,6 +194,15 @@ int main(int argc, char **argv) {
         for (NSWindowButton kind = NSWindowCloseButton; kind <= NSWindowZoomButton; kind++)
             CHECK([[titled standardWindowButton: kind] superview] == nil,
                   "btn-titled: button %d left to the window manager's title bar", (int) kind);
+
+        // An application moving a button does so in title bar coordinates.
+        NSButton *moved = [mini standardWindowButton: NSWindowCloseButton];
+        NSRect before = [moved frame];
+        [moved setFrameOrigin: NSMakePoint(20, 5)];
+        NSRect r = [moved convertRect: [moved bounds] toView: nil];
+        CHECK(NSEqualRects(r, NSMakeRect(20, NSHeight([mini frame]) - 32 + 5, 14, 14)),
+              "btn-mini close: setFrameOrigin (20,5) puts it at %g,%g in the window, near the top", r.origin.x, r.origin.y);
+        [moved setFrame: before];
 
         printf("READY %d\n", failures);
         fflush(stdout);
