@@ -1565,6 +1565,12 @@ static CATransform3D layerToSuperlayerTransform(CALayer *layer) {
     m = CATransform3DConcat(m, CATransform3DMakeTranslation(position.x, position.y, 0));
 
     CALayer *superlayer = NS_EXTRA(CALayer, layer)->_superlayer;
+    if (superlayer != nil && NS_EXTRA(CALayer, superlayer)->_viewFlipped && !NS_EXTRA(CALayer, layer)->_isViewLayer) {
+        // a top-down space within the flipped view's bounds
+        CGRect superBounds = NS_EXTRA(CALayer, superlayer)->_bounds;
+        m = CATransform3DConcat(m, CATransform3DMakeScale(1, -1, 1));
+        m = CATransform3DConcat(m, CATransform3DMakeTranslation(0, 2 * superBounds.origin.y + superBounds.size.height, 0));
+    }
     if (superlayer != nil) {
         CATransform3D sublayerTransform = NS_EXTRA(CALayer, superlayer)->_sublayerTransform;
         if (!CATransform3DIsIdentity(sublayerTransform)) {
@@ -1829,6 +1835,29 @@ static CFTimeInterval layerTimeFromAbsolute(CALayer *layer, CFTimeInterval time)
         return;
     [NS_EXTRA(CALayer, self)->_animations removeObjectForKey: key];
     [NS_EXTRA(CALayer, self)->_animationOrder removeObject: key];
+}
+
+// The layer belongs to a view, flipped or not. On macOS 27 the layer of a view whose
+// flipping differs from its superview's is geometryFlipped, so the sublayers an
+// application adds to a flipped view's layer (WebKit's layer tree in its flipped
+// hosting view) are in a top-down space: a sublayer at (0,0) sits at the view's
+// top-left and +y goes down. AppKit here places the views' own layers itself (the
+// layers are never geometryFlipped, see NSView.m), so the renderer and the
+// coordinate conversions flip only the other sublayers of a flipped view's layer.
+// Evidence: black-box observation on macOS 27.2.1 (notes/macos-observations/
+// flipped-view-sublayers.md in the mac-teams project).
+// Test: tests/appkit-flipped-view-raw-sublayer.m
+- (void) _setViewLayerFlipped: (BOOL) flipped {
+    NS_EXTRA(CALayer, self)->_isViewLayer = YES;
+    NS_EXTRA(CALayer, self)->_viewFlipped = flipped;
+}
+
+- (BOOL) _isViewLayer {
+    return NS_EXTRA(CALayer, self)->_isViewLayer;
+}
+
+- (BOOL) _viewFlipped {
+    return NS_EXTRA(CALayer, self)->_viewFlipped;
 }
 
 // In the order the animations were added.

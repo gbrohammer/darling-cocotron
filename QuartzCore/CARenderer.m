@@ -1136,15 +1136,26 @@ static NSArray *sublayersBackToFront(CALayer *layer, CFTimeInterval currentTime)
     // origin removed from their image, so translating them too would double-count it.
     // The sublayer transform applies about the anchor point, in the layer's own
     // (possibly flipped) coordinates.
+    // The sublayers an application adds to a flipped view's layer are in a top-down
+    // space within the bounds (CALayerIsInFlippedViewSpace).
     glPushMatrix();
     applySublayerTransform(CALayerPresentedTransform(layer, @"sublayerTransform", currentTime), anchorPoint, bounds);
-    glTranslatef(-bounds.origin.x, -bounds.origin.y, 0);
-    for (CALayer *child in sublayersBackToFront(layer, currentTime))
+    for (CALayer *child in sublayersBackToFront(layer, currentTime)) {
+        BOOL topDown = CALayerIsInFlippedViewSpace(layer, child);
+        glPushMatrix();
+        if (topDown) {
+            glTranslatef(-bounds.origin.x, bounds.size.height + bounds.origin.y, 0);
+            glScalef(1, -1, 1);
+        } else {
+            glTranslatef(-bounds.origin.x, -bounds.origin.y, 0);
+        }
         [self _renderLayer: child
                 currentTime: currentTime
               parentOpacity: opacity
-              parentFlipped: flipped
+              parentFlipped: topDown ? !flipped : flipped
                        clip: clip];
+        glPopMatrix();
+    }
     glPopMatrix();
 
     if (masks)
@@ -1263,8 +1274,14 @@ static CGRect drawnExtentOfLayer(CALayer *layer, CATransform3D superlayerToRoot,
         sublayers = CATransform3DConcat(sublayers, CATransform3DMakeTranslation(ax, ay, 0));
     }
     CATransform3D sublayersToRoot = CATransform3DConcat(sublayers, toRoot);
+    // the top-down space of a flipped view's other sublayers, as in -_renderLayer:
+    CATransform3D topDownToRoot = CATransform3DConcat(
+            CATransform3DConcat(CATransform3DMakeScale(1, -1, 1),
+                                CATransform3DMakeTranslation(0, 2 * bounds.origin.y + bounds.size.height, 0)),
+            sublayersToRoot);
     for (CALayer *child in layer.sublayers)
-        extent = unionOfRects(extent, drawnExtentOfLayer(child, sublayersToRoot,
+        extent = unionOfRects(extent, drawnExtentOfLayer(child,
+                                                         CALayerIsInFlippedViewSpace(layer, child) ? topDownToRoot : sublayersToRoot,
                                                          currentTime, NULL));
     return extent;
 }

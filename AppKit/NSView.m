@@ -71,6 +71,10 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "DarlingLayout.h"
 #import "NSGraphics-Private.h"
 
+@interface CALayer (DarlingViewLayer)
+- (void) _setViewLayerFlipped: (BOOL) flipped;
+@end
+
 @class IBMetricsTable;
 
 NSString *const NSViewFrameDidChangeNotification =
@@ -796,6 +800,8 @@ static void configureLayerPosition(NSView *self) {
 
     if (layer == nil)
         return;
+    // the other sublayers of a flipped view's layer are top-down (CALayer.m)
+    [layer _setViewLayerFlipped: [self isFlipped]];
 
     if ([layer superlayer] == nil) {
         [layer setAnchorPoint: CGPointMake(0, 0)];

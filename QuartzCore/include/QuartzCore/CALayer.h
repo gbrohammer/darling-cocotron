@@ -135,6 +135,11 @@ CA_EXPORT CAToneMapMode const CAToneMapModeIfSupported;
         NSMutableDictionary *_animations;
         // the keys of _animations in the order they were added (animations compose in that order)
         NSMutableArray *_animationOrder;
+        // Set by AppKit on the layer of a view (backing or hosted): the view's own
+        // layers are placed by AppKit; other sublayers of a flipped view's layer are
+        // in a top-down space, as on macOS (see -[CALayer _setViewLayerFlipped:]).
+        BOOL _isViewLayer;
+        BOOL _viewFlipped;
         NSNumber *_textureId;
         CGColorRef _backgroundColor;
         CGColorRef _borderColor;

@@ -48,10 +48,19 @@
 // YES for a layer whose content is its own state (a path), which a delegate's
 // -displayLayer: must not replace.
 - (BOOL) _drawsOwnContent;
+- (void) _setViewLayerFlipped: (BOOL) flipped;
+- (BOOL) _isViewLayer;
+- (BOOL) _viewFlipped;
 // Keyed archiving: subclasses call super, then write or read their own keys.
 - (void) _encodeAttributes: (CAArchiveWriter *) writer;
 - (void) _decodeAttributes: (CAArchiveReader *) reader;
 @end
+
+// Whether child, a sublayer of parent, is placed in a top-down space: parent is the
+// layer of a flipped view and child is not the layer of a (sub)view.
+static inline BOOL CALayerIsInFlippedViewSpace(CALayer *parent, CALayer *child) {
+    return [parent _viewFlipped] && ![child _isViewLayer];
+}
 
 @interface CALayerContext (Internal)
 // Draws the part of the tree that lies in rect into the framebuffer bound to
