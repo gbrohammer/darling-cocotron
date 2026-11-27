@@ -20,6 +20,9 @@
 
 NSString *const NSTextInputContextKeyboardSelectionDidChangeNotification = @"NSTextInputContextKeyboardSelectionDidChangeNotification";
 
+// Declared in NSTextView.h; the value was read on macOS 27.2.1.
+NSString *const NSAllRomanInputSourcesLocaleIdentifier = @"NSAllRomanInputSourcesLocaleIdentifier";
+
 NSString *const NSTextInputReplacementRangeAttributeName = @"NSTextInputReplacementRangeAttributeName";
 
 // Private: marks inserted text (the value is a boolean) that the client should
@@ -170,6 +173,20 @@ static BOOL isInsertableText(NSString *text) {
 }
 
 - (void) setSelectedKeyboardInputSource: (NSTextInputSourceIdentifier) inputSourceIdentifier {
+}
+
+// The locales whose input sources the user may switch to while this context is active
+// (NSAllRomanInputSourcesLocaleIdentifier for all Roman ones). Darling has one keyboard
+// input source, so the value is only kept. Observed on macOS 27.2.1: nil by default, kept per
+// context, and the array is retained, not copied (a later change to a mutable array shows).
+static char allowedInputSourceLocalesKey;
+
+- (NSArray<NSString *> *) allowedInputSourceLocales {
+    return objc_getAssociatedObject(self, &allowedInputSourceLocalesKey);
+}
+
+- (void) setAllowedInputSourceLocales: (NSArray<NSString *> *) locales {
+    objc_setAssociatedObject(self, &allowedInputSourceLocalesKey, locales, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (NSArray *) keyboardInputSources {

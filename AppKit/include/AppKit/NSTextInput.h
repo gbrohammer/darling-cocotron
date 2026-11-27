@@ -50,6 +50,7 @@ typedef NSString *NSTextInputSourceIdentifier;
 - (NSTextInputSourceIdentifier) selectedKeyboardInputSource;
 - (void) setSelectedKeyboardInputSource: (NSTextInputSourceIdentifier) inputSourceIdentifier;
 - (NSArray *) keyboardInputSources;
+@property(retain) NSArray<NSString *> *allowedInputSourceLocales;
 
 @end
 

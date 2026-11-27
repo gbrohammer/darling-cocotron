@@ -5825,3 +5825,21 @@ static inline NSRect scaleWindowRect(NSRect rect, CGFloat scale) {
 @end
 
 NSString * const NSBackingPropertyOldColorSpaceKey = @"NSBackingPropertyOldColorSpaceKey";
+
+// Private methods WebKit calls on its view's window (Source/WebKit/Platform/spi/mac/AppKitSPI.h).
+@implementation NSWindow (WebKitSPI)
+
+// Holds the window's resize snapshot until the returned block is called, so that a
+// full-screen transition shows the content once it is ready. Darling's windows take no
+// resize snapshots: nil says that none is held, which WebKit handles (it then does not wait).
+- (void (^)(void)) _holdResizeSnapshotWithReason: (NSString *) reason {
+    return nil;
+}
+
+// The window's text-formatting inspector bar, shown above rich text views that ask for one.
+// Darling has none; WebKit only updates the bar when there is a visible one.
+- (id) inspectorBar {
+    return nil;
+}
+
+@end

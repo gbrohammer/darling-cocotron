@@ -518,7 +518,34 @@ static void texImage2DTransparent(void) {
                  GL_UNSIGNED_BYTE, transparent);
 }
 
+// An image that is not 32 bits per pixel, drawn into one that is (premultiplied
+// BGRA in memory), so that it can be uploaded like the others.
+static CGImageRef createImageWith32BitPixels(CGImageRef image) {
+    size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, width * 4, space,
+            kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    CGColorSpaceRelease(space);
+    if (context == NULL)
+        return NULL;
+    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+    CGImageRef result = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    return result;
+}
+
 void CATexImage2DCGImage(CGImageRef image) {
+    if (image != NULL && CGImageGetBitsPerPixel(image) != 32) {
+        CGImageRef converted = createImageWith32BitPixels(image);
+        if (converted == NULL) {
+            texImage2DTransparent();
+            return;
+        }
+        CATexImage2DCGImage(converted);
+        CGImageRelease(converted);
+        return;
+    }
+
     CGDataProviderRef provider = image ? CGImageGetDataProvider(image) : NULL;
     CFDataRef data = provider ? CGDataProviderCopyData(provider) : NULL;
     const uint8_t *pixelBytes = data ? CFDataGetBytePtr(data) : NULL;
@@ -577,8 +604,34 @@ void CATexImage2DCGImage(CGImageRef image) {
         break;
     }
 
+    // The rows of an image can be longer than its pixels (WebKit's shared bitmaps
+    // pad them, for example): GL is told how far apart they are. A row length
+    // that is not a whole number of pixels cannot be described to GL, so such an
+    // image is drawn into one whose rows are.
+    size_t bytesPerRow = CGImageGetBytesPerRow(image);
+    if (bytesPerRow % 4 != 0 || bytesPerRow < imageWidth * 4) {
+        CFRelease(data);
+        CGImageRef converted = createImageWith32BitPixels(image);
+        if (converted == NULL || CGImageGetBytesPerRow(converted) != CGImageGetWidth(converted) * 4) {
+            if (converted != NULL)
+                CGImageRelease(converted);
+            texImage2DTransparent();
+            return;
+        }
+        CATexImage2DCGImage(converted);
+        CGImageRelease(converted);
+        return;
+    }
+
+    GLint previousRowLength = 0, previousAlignment = 4;
+    glGetIntegerv(GL_UNPACK_ROW_LENGTH, &previousRowLength);
+    glGetIntegerv(GL_UNPACK_ALIGNMENT, &previousAlignment);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, (GLint) (bytesPerRow / 4));
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, imageWidth, imageHeight, 0,
                  glFormat, glType, pixelBytes);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, previousRowLength);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, previousAlignment);
     CFRelease(data);
 }
 
