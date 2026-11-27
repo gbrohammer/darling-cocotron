@@ -333,6 +333,11 @@ typedef NS_ENUM(NSInteger, NSWindowUserTabbingPreference) {
         BOOL _isClosed;
         // YES while performClose: is closing the window on behalf of the user.
         BOOL _closingByUser;
+        // The delegate, as a zeroing weak reference (macOS declares the property weak):
+        // a window that outlives its delegate must not message the freed object. Set when
+        // the delegate's class allows weak references; _delegate keeps the plain pointer.
+        id _weakDelegate;
+        BOOL _delegateIsWeak;
         BOOL _hidesOnDeactivate;
         BOOL _hiddenForDeactivate;
         BOOL _isActive;

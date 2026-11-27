@@ -25,6 +25,7 @@
 // grammar checking, Quick Look menus, cell state animations); those do nothing and
 // return what the caller treats as "not available".
 
+#include <dlfcn.h>
 #import <AppKit/AppKit.h>
 #import <AppKit/NSAccessibilityRemoteUIElement.h>
 #import <objc/runtime.h>
@@ -146,10 +147,17 @@ static char sharesParentFirstResponderKey, titlebarAlphaKey;
 
 @implementation NSMenuItem (WebKitSPI)
 
-// Quick Look's menu item for an immediate action (force click). Darling has no Quick
-// Look; WebKit then shows no Quick Look item.
+// Quick Look's menu item for an immediate action (force click): a new QLPreviewMenuItem
+// each time (observed on macOS), from QuickLookUI, which AppKit does not link against.
 + (id) standardQuickLookMenuItem {
-    return nil;
+    static Class itemClass;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        if (dlopen("/System/Library/Frameworks/QuickLookUI.framework/QuickLookUI", RTLD_LAZY | RTLD_GLOBAL) == NULL)
+            NSLog(@"standardQuickLookMenuItem: cannot load QuickLookUI: %s", dlerror());
+        itemClass = NSClassFromString(@"QLPreviewMenuItem");
+    });
+    return [[[itemClass alloc] init] autorelease];
 }
 
 @end

@@ -288,6 +288,13 @@ NSInteger NSBitsPerPixelFromDepth(NSWindowDepth depth) {
 + (void) _updateContextsAttachedToWindow: (NSWindow *) window;
 @end
 
+// The window's delegate, or nil once a weakly referenced delegate has been freed. A macro,
+// as it reads protected ivars; used in NSWindow's own methods.
+#define currentDelegate(window)                                                \
+    (NS_EXTRA(NSWindow, window)->_delegateIsWeak                               \
+             ? objc_loadWeak(&NS_EXTRA(NSWindow, window)->_weakDelegate)       \
+             : (window)->_delegate)
+
 @implementation NSWindowSheetCompletion
 
 - initWithHandler: (void (^)(NSInteger returnCode)) handler {
@@ -549,8 +556,8 @@ static NSString *const NSWindowRestorationClassKey = @"NSWindowRestorationClass"
     Class restorationClass = NS_EXTRA(NSWindow, self)->_restorationClass;
     if (restorationClass != Nil)
         [coder encodeObject: NSStringFromClass(restorationClass) forKey: NSWindowRestorationClassKey];
-    if ([_delegate respondsToSelector: @selector(window:willEncodeRestorableState:)])
-        [_delegate window: self willEncodeRestorableState: coder];
+    if ([currentDelegate(self) respondsToSelector: @selector(window:willEncodeRestorableState:)])
+        [currentDelegate(self) window: self willEncodeRestorableState: coder];
 }
 
 - (void) restoreStateWithCoder: (NSCoder *) coder {
@@ -559,8 +566,8 @@ static NSString *const NSWindowRestorationClassKey = @"NSWindowRestorationClass"
         NSRect saved = [coder decodeRectForKey: NSWindowRestorationFrameKey];
         [self setFrame: [self _restoredFrameFromSavedFrame: saved] display: YES];
     }
-    if ([_delegate respondsToSelector: @selector(window:didDecodeRestorableState:)])
-        [_delegate window: self didDecodeRestorableState: coder];
+    if ([currentDelegate(self) respondsToSelector: @selector(window:didDecodeRestorableState:)])
+        [currentDelegate(self) window: self didDecodeRestorableState: coder];
 }
 
 // QUIRK: a window that is not resizable keeps its size when its state is
@@ -958,6 +965,11 @@ static NSString *menuBarStylePreference(void) {
 
 - (void) dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver: self];
+    // Views are told they leave the window (viewWillMoveToWindow: nil) first, while the
+    // window is still whole: they may call back into it (WebKit's WKWebView unregisters
+    // its separator tracking adapter, asks for the undo manager and so the delegate).
+    [_backgroundView _setWindow: nil];
+    objc_storeWeak(&NS_EXTRA(NSWindow, self)->_weakDelegate, nil);
     for (NSUInteger i = 0; i < 3; i++)
         [NS_EXTRA(NSWindow, self)->_standardWindowButtons[i] release];
     [NS_EXTRA(NSWindow, self)->_animations release];
@@ -975,7 +987,6 @@ static NSString *menuBarStylePreference(void) {
     [_miniwindowImage release];
     [NS_EXTRA(NSWindow, self)->_appearance release];
     objc_storeWeak(&NS_EXTRA(NSWindow, self)->_appearanceSource, nil);
-    [_backgroundView _setWindow: nil];
     [_backgroundView release];
     [NS_EXTRA(NSWindow, self)->_menu release];
     [NS_EXTRA(NSWindow, self)->_menuView release];
@@ -1101,7 +1112,7 @@ static NSString *menuBarStylePreference(void) {
 }
 
 - (id) delegate {
-    return _delegate;
+    return currentDelegate(self);
 }
 
 - (NSString *) title {
@@ -1342,12 +1353,12 @@ static NSString *menuBarStylePreference(void) {
     return _initialFirstResponder;
 }
 
+// Removes the delegate's registration for name. The old delegate may have been freed
+// already, so it is only compared by address, not messaged.
 - (void) removeObserver: (NSNotificationName) name selector: (SEL) selector {
-    if ([_delegate respondsToSelector: selector]) {
-        [[NSNotificationCenter defaultCenter] removeObserver: _delegate
-                                                        name: name
-                                                      object: self];
-    }
+    [[NSNotificationCenter defaultCenter] removeObserver: _delegate
+                                                    name: name
+                                                  object: self];
 }
 
 - (void) addObserver: (NSNotificationName) name selector: (SEL) selector {
@@ -1422,6 +1433,12 @@ static NSString *menuBarStylePreference(void) {
     }
 
     _delegate = delegate;
+    // Weak like on macOS; an object that refuses weak references is kept unretained.
+    BOOL weak = delegate != nil &&
+                (![delegate respondsToSelector: @selector(allowsWeakReference)] ||
+                 [(id) delegate allowsWeakReference]);
+    objc_storeWeak(&NS_EXTRA(NSWindow, self)->_weakDelegate, weak ? delegate : nil);
+    NS_EXTRA(NSWindow, self)->_delegateIsWeak = weak;
 
     if (_delegate != nil) {
         for (struct note *note = &notes[0]; note->name != nil; note++) {
@@ -2979,9 +2996,9 @@ static char newFirstResponderKey, oldFirstResponderKey;
 
 - (NSText *) fieldEditor: (BOOL) create forObject: (id) object {
     NSTextView *newFieldEditor = nil;
-    if ([_delegate respondsToSelector: @selector(windowWillReturnFieldEditor:
+    if ([currentDelegate(self) respondsToSelector: @selector(windowWillReturnFieldEditor:
                                                                     toObject:)])
-        newFieldEditor = [_delegate windowWillReturnFieldEditor: self
+        newFieldEditor = [currentDelegate(self) windowWillReturnFieldEditor: self
                                                        toObject: object];
 
     if (create && newFieldEditor == nil && _sharedFieldEditor == nil) {
@@ -3871,8 +3888,8 @@ static char newFirstResponderKey, oldFirstResponderKey;
         return YES;
     }
 
-    if ([_delegate respondsToSelector: selector]) {
-        [_delegate performSelector: selector withObject: object];
+    if ([currentDelegate(self) respondsToSelector: selector]) {
+        [currentDelegate(self) performSelector: selector withObject: object];
         return YES;
     }
     return NO;
@@ -4200,8 +4217,8 @@ static char newFirstResponderKey, oldFirstResponderKey;
 }
 
 - (void) performClose: (id) sender {
-    if ([_delegate respondsToSelector: @selector(windowShouldClose:)]) {
-        if (![_delegate windowShouldClose: self]) {
+    if ([currentDelegate(self) respondsToSelector: @selector(windowShouldClose:)]) {
+        if (![currentDelegate(self) windowShouldClose: self]) {
             return;
         }
     } else if ([self respondsToSelector: @selector(windowShouldClose:)]) {
@@ -4218,15 +4235,9 @@ static char newFirstResponderKey, oldFirstResponderKey;
                                                        shouldClose:contextInfo:)
                                   contextInfo: NULL];
     } else {
-        // Clicking the close button on a Window generates a performClose:, in a
-        // non-modal case we just close the window. If the window is a modal
-        // window, we abort the session, but do not close the window. So far it
-        // looks like we should not close the window too.
-        if ([NSApp modalWindow] == self) {
-            [NSApp abortModal];
-        } else {
-            [self _closeOnBehalfOfUser];
-        }
+        // As on macOS, the window of a modal session closes like any other and the
+        // session keeps running: the app stops it, typically in windowWillClose:.
+        [self _closeOnBehalfOfUser];
     }
 }
 
@@ -4266,9 +4277,9 @@ static char newFirstResponderKey, oldFirstResponderKey;
     NSScreen *screen = [self screen];
     NSRect zoomedFrame = [screen visibleFrame];
 
-    if ([_delegate respondsToSelector: @selector
+    if ([currentDelegate(self) respondsToSelector: @selector
                    (windowWillUseStandardFrame:defaultFrame:)]) {
-        zoomedFrame = [_delegate windowWillUseStandardFrame: self
+        zoomedFrame = [currentDelegate(self) windowWillUseStandardFrame: self
                                                defaultFrame: zoomedFrame];
     } else if ([self respondsToSelector: @selector
                        (windowWillUseStandardFrame:defaultFrame:)]) {
@@ -4297,8 +4308,8 @@ static char newFirstResponderKey, oldFirstResponderKey;
     }
 
     BOOL shouldZoom = YES;
-    if ([_delegate respondsToSelector: @selector(windowShouldZoom:toFrame:)]) {
-        shouldZoom = [_delegate windowShouldZoom: self toFrame: zoomedFrame];
+    if ([currentDelegate(self) respondsToSelector: @selector(windowShouldZoom:toFrame:)]) {
+        shouldZoom = [currentDelegate(self) windowShouldZoom: self toFrame: zoomedFrame];
     } else if ([self respondsToSelector: @selector(windowShouldZoom:
                                                             toFrame:)]) {
         shouldZoom =
@@ -4462,8 +4473,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 
     SEL failure = transition == FullScreenEntering ? @selector(windowDidFailToEnterFullScreen:)
                                                    : @selector(windowDidFailToExitFullScreen:);
-    if ([_delegate respondsToSelector: failure])
-        [_delegate performSelector: failure withObject: self];
+    if ([currentDelegate(self) respondsToSelector: failure])
+        [currentDelegate(self) performSelector: failure withObject: self];
 }
 
 // The window system reports whether the window is shown fullscreen now.
@@ -4510,8 +4521,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 }
 
 - (void) doCommandBySelector: (SEL) selector {
-    if ([_delegate respondsToSelector: selector]) {
-        [_delegate performSelector: selector withObject: nil];
+    if ([currentDelegate(self) respondsToSelector: selector]) {
+        [currentDelegate(self) performSelector: selector withObject: nil];
     } else {
         [super doCommandBySelector: selector];
     }
@@ -5016,8 +5027,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
         }
     }
 
-    if ([_delegate respondsToSelector: @selector(windowWillResize:toSize:)])
-        size = [_delegate windowWillResize: self toSize: size];
+    if ([currentDelegate(self) respondsToSelector: @selector(windowWillResize:toSize:)])
+        size = [currentDelegate(self) windowWillResize: self toSize: size];
 
     return size;
 }
@@ -5354,8 +5365,8 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 }
 
 - (NSUndoManager *) undoManager {
-    if ([_delegate respondsToSelector: @selector(windowWillReturnUndoManager:)])
-        return [_delegate windowWillReturnUndoManager: self];
+    if ([currentDelegate(self) respondsToSelector: @selector(windowWillReturnUndoManager:)])
+        return [currentDelegate(self) windowWillReturnUndoManager: self];
 
     // If this window is associated with a document, return the document's undo
     // manager. Apple's documentation says this is the delegate's
