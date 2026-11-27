@@ -521,6 +521,20 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
 - (void) _windowWasOrderedOut: (NSWindow *) window;
 @end
 
+// Whether the window is ordered in. As on macOS, observers of the window's "visible" key hear of each change
+// (on macOS 27 ordering a window in reports visible 0 -> 1, ordering it out 1 -> 0): Microsoft Teams'
+// web views learn so that a window made hidden became visible, and draw.
+// A macro, as the instance variables are only reachable from the class's own methods.
+#define setWindowVisible(window, visible) do { \
+        NSWindow *window_ = (window); \
+        BOOL visible_ = (visible) ? YES : NO; \
+        if (NS_EXTRA(NSWindow, window_)->_isVisible != visible_) { \
+            [window_ willChangeValueForKey: @"visible"]; \
+            NS_EXTRA(NSWindow, window_)->_isVisible = visible_; \
+            [window_ didChangeValueForKey: @"visible"]; \
+        } \
+    } while (0)
+
 @implementation NSWindow
 
 static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen);
@@ -3432,7 +3446,7 @@ static char newFirstResponderKey, oldFirstResponderKey;
         }
         [self update];
         appearance = [self _willChangeViewAppearanceForVisible: YES];
-        NS_EXTRA(NSWindow, self)->_isVisible = YES;
+        setWindowVisible(self, YES);
         [[self platformWindow] placeAboveWindow: relativeTo];
         /* In some instances when a COMMAND is issued from a menu item to bring
            a window front, the window is not displayed right (black,
@@ -3459,7 +3473,7 @@ static char newFirstResponderKey, oldFirstResponderKey;
         }
         [self update];
         appearance = [self _willChangeViewAppearanceForVisible: YES];
-        NS_EXTRA(NSWindow, self)->_isVisible = YES;
+        setWindowVisible(self, YES);
         [[self platformWindow] placeBelowWindow: relativeTo];
         /* In some instances when a COMMAND is issued from a menu item to bring
            a window front, the window is not displayed right (black,
@@ -3488,7 +3502,7 @@ static char newFirstResponderKey, oldFirstResponderKey;
         }
         [self _willOrderOnScreen: NO];
         appearance = [self _willChangeViewAppearanceForVisible: NO];
-        NS_EXTRA(NSWindow, self)->_isVisible = NO;
+        setWindowVisible(self, NO);
         [[self platformWindow] hideWindow];
         // A window that the application closes reports through its close
         // notification instead.
@@ -4212,7 +4226,7 @@ static char newFirstResponderKey, oldFirstResponderKey;
     }
     [self _willOrderOnScreen: visible];
     NSArray *appearance = [self _willChangeViewAppearanceForVisible: visible];
-    NS_EXTRA(NSWindow, self)->_isVisible = visible;
+    setWindowVisible(self, visible);
     if (visible) {
         [[self platformWindow] showWindowWithoutActivation];
     } else {
@@ -4666,7 +4680,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
 
 - (void) _setVisible: (BOOL) visible {
     NSArray *appearance = [self _willChangeViewAppearanceForVisible: visible];
-    NS_EXTRA(NSWindow, self)->_isVisible = visible;
+    setWindowVisible(self, visible);
     [self _updateOcclusionState];
     [NSViewController _didPerformAppearanceTransitions: appearance];
 }
@@ -4800,7 +4814,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
     NSRect sheetFrame = [sheet frame];
 
     NSArray *sheetAppearance = [sheet _willChangeViewAppearanceForVisible: YES];
-    NS_EXTRA(NSWindow, sheet)->_isVisible = YES;
+    setWindowVisible(sheet, YES);
     [sheet _updateOcclusionState];
     [NSViewController _didPerformAppearanceTransitions: sheetAppearance];
     [sheet display];
@@ -4826,7 +4840,7 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
     sheetFrame.size.height = 0;
 
     NSArray *sheetAppearance = [sheet _willChangeViewAppearanceForVisible: NO];
-    NS_EXTRA(NSWindow, sheet)->_isVisible = NO;
+    setWindowVisible(sheet, NO);
     [[sheet platformWindow] sheetOrderOutToFrame: sheetFrame];
     [sheet _updateOcclusionState];
     [NSViewController _didPerformAppearanceTransitions: sheetAppearance];
