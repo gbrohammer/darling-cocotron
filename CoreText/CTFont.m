@@ -1136,7 +1136,8 @@ void CTFontGetVerticalTranslationsForGlyphs(CTFontRef font, const CGGlyph *glyph
     printf("STUB %s\n", __PRETTY_FUNCTION__);
 }
 
-CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
+// The variation axes of the font, with their localized names when withNames is set.
+static CFArrayRef copyVariationAxes(CTFontRef font, BOOL withNames)
 {
     O2Font_freetype *freeType = copyFreeTypeFont(font);
     NSArray *axes = [freeType copyVariationAxes];
@@ -1155,7 +1156,7 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
                  forKey: (NSString *) kCTFontVariationAxisMaximumValueKey];
         [info setObject: [axis objectForKey: @"default"]
                  forKey: (NSString *) kCTFontVariationAxisDefaultValueKey];
-        NSString *name = [axis objectForKey: @"name"];
+        NSString *name = withNames ? [axis objectForKey: @"name"] : nil;
         if (name != nil)
             [info setObject: name forKey: (NSString *) kCTFontVariationAxisNameKey];
         // Only the hidden axes carry the key.
@@ -1166,6 +1167,24 @@ CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
     }
     [axes release];
     return (CFArrayRef) result;
+}
+
+CFArrayRef CTFontCopyVariationAxes(CTFontRef font)
+{
+    return copyVariationAxes(font, YES);
+}
+
+// Undocumented, and used by programs built against the macOS SDK (Chromium's Blink
+// font matcher, macOS 13+): the axes CTFontCopyVariationAxes() gives, without the
+// localized axis names, which makes it faster. Seen: Chromium's
+// third_party/blink/renderer/platform/fonts/mac/font_matcher_mac.mm documents it as
+// such (citing WebKit commit 1842365d413e and Apple feedback FB13788219) and reads
+// only the identifier, minimum, maximum and default value keys.
+CORETEXT_EXPORT CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font);
+
+CFArrayRef CTFontCopyVariationAxesInternal(CTFontRef font)
+{
+    return copyVariationAxes(font, NO);
 }
 
 CFDictionaryRef CTFontCopyVariation(CTFontRef font)
