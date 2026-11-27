@@ -28,6 +28,7 @@ set_property(SOURCE
 	CGDirectDisplay.m
 	CGDirectPalette.m
 	CGDisplayConfiguration.m
+	CGSession.m
 	CGFont.m
 	CGFunction.m
 	CGGeometry.m
@@ -95,6 +96,7 @@ set(CoreGraphics_sources
 	CGDirectDisplay.m
 	CGDirectPalette.m
 	CGDisplayConfiguration.m
+	CGSession.m
 	CGDisplayStream.m
 	src/CGEvent.c
 	src/CPS.c

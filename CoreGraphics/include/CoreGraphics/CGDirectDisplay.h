@@ -79,6 +79,7 @@ COREGRAPHICS_EXPORT uint32_t CGDisplayUnitNumber(CGDirectDisplayID display);
 COREGRAPHICS_EXPORT boolean_t CGDisplayUsesOpenGLAcceleration(CGDirectDisplayID display);
 COREGRAPHICS_EXPORT CGDirectDisplayID
 CGDisplayMirrorsDisplay(CGDirectDisplayID display);
+COREGRAPHICS_EXPORT CGDirectDisplayID CGDisplayPrimaryDisplay(CGDirectDisplayID display);
 
 COREGRAPHICS_EXPORT CFDictionaryRef
 CGDisplayBestModeForParameters(CGDirectDisplayID display, size_t bitsPerPixel,

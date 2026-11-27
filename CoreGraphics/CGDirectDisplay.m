@@ -331,6 +331,16 @@ boolean_t CGDisplayUsesOpenGLAcceleration(CGDirectDisplayID display) {
     return TRUE;
 }
 
+// The display that draws a mirror set: with no mirroring, an active display is its own
+// primary display. A display that is not active gives 0xFFFFFFFF, as observed on macOS
+// 27.2.1 (not kCGNullDirectDisplay).
+CGDirectDisplayID CGDisplayPrimaryDisplay(CGDirectDisplayID display) {
+    if (display == kCGNullDirectDisplay || screenForDisplayID(activeScreens(NULL), display) == nil)
+        return 0xFFFFFFFF;
+    CGDirectDisplayID master = CGDisplayMirrorsDisplay(display);
+    return master != kCGNullDirectDisplay ? master : display;
+}
+
 CGDirectDisplayID CGDisplayMirrorsDisplay(CGDirectDisplayID display) {
     // STUB!
     // TODO: Get this from XRandR
