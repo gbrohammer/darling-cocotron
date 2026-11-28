@@ -2694,6 +2694,24 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
         [menu _setMenuName: @"_NSServicesMenu"];
     }
 
+    // Darling has no services to list. macOS shows a disabled "No Services Apply" in a
+    // Services menu without entries (AppKit's Services.loctable); without it the submenu
+    // is drawn as an empty box. macOS fills the menu only when it opens; here the item
+    // goes in up front, because the menu bar (in-window and D-Bus) lays a submenu out
+    // before its delegate hears that it opens. macOS's "Services Settings…" opens
+    // System Settings' keyboard-shortcut page, which has no Linux counterpart, so it
+    // is left out.
+    if (menu != nil && [menu numberOfItems] == 0) {
+        NSMenuItem *none = [[NSMenuItem alloc]
+                initWithTitle: NSLocalizedStringFromTableInBundle(@"No Services Apply", nil,
+                                       [NSBundle bundleForClass: [NSApplication class]], nil)
+                       action: NULL
+                keyEquivalent: @""];
+        [none setEnabled: NO];
+        [menu addItem: none];
+        [none release];
+    }
+
     NS_EXTRA(NSApplication, self)->_servicesMenu = [menu retain];
 }
 
