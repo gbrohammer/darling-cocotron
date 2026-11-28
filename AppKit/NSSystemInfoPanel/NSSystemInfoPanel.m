@@ -63,12 +63,14 @@ static NSSystemInfoPanel *_sharedInfoPanel = nil;
             objectForKey: @"CFBundleVersion"];
     NSString *bundleShortVersion = [[[NSBundle mainBundle] infoDictionary]
             objectForKey: @"CFBundleShortVersionString"];
-    NSString *versionString = bundleVersion;
+    // As macOS: "Version <short version> (<build>)".
+    NSString *versionString =
+            bundleVersion ? [NSString stringWithFormat: @"Version %@", bundleVersion] : nil;
 
     if (bundleShortVersion != nil)
-        versionString =
-                [NSString stringWithFormat: @"%@ (%@)", bundleShortVersion,
-                                            bundleVersion];
+        versionString = bundleVersion
+                ? [NSString stringWithFormat: @"Version %@ (%@)", bundleShortVersion, bundleVersion]
+                : [NSString stringWithFormat: @"Version %@", bundleShortVersion];
 
     if (versionString != nil)
         [versionField setStringValue: versionString];
@@ -86,12 +88,14 @@ static NSSystemInfoPanel *_sharedInfoPanel = nil;
     } else
         [creditScrollView setFrame: NSMakeRect(0, 0, 0, 0)];
 
-    [legalTextField
-            setStringValue:
-                    [[NSBundle mainBundle]
-                            localizedStringForKey: @"NSHumanReadableCopyright"
-                                            value: @" "
-                                            table: @"InfoPlist"]];
+    // NSHumanReadableCopyright, localized when InfoPlist.strings has it, else Info.plist's (as macOS).
+    NSString *copyright = [[NSBundle mainBundle]
+            objectForInfoDictionaryKey: @"NSHumanReadableCopyright"];
+    copyright = [[NSBundle mainBundle]
+            localizedStringForKey: @"NSHumanReadableCopyright"
+                            value: copyright ? copyright : @" "
+                            table: @"InfoPlist"];
+    [legalTextField setStringValue: copyright];
 
     frame.origin.y =
             [[NSScreen mainScreen] frame].size.height - 150 - frame.size.height;
@@ -142,8 +146,13 @@ static NSSystemInfoPanel *_sharedInfoPanel = nil;
     NSString *AppVerUsed =
             ApplicationVersion
                     ? ApplicationVersion
-                    : [NSString stringWithFormat: @"Version %@",
-                                                  CFBundleShortVersionString];
+                    : CFBundleShortVersionString
+                            ? [NSString stringWithFormat: @"Version %@", CFBundleShortVersionString]
+                            : nil;
+    // An empty Version leaves the build out (macOS shows "Version 1.2", not "Version 1.2 ()"; Microsoft Teams
+    // passes Version = "").
+    if ([VerUsed length] == 0)
+        VerUsed = nil;
     if (!AppVerUsed) {
         if (VerUsed)
             [versionField
@@ -161,8 +170,10 @@ static NSSystemInfoPanel *_sharedInfoPanel = nil;
             [versionField setStringValue: AppVerUsed];
     }
 
-    // set up copyright
-    [legalTextField setStringValue: Copyright];
+    // set up copyright; without the option the panel keeps NSHumanReadableCopyright (Microsoft Teams passes
+    // options without it, and a nil string value raises)
+    if (Copyright != nil)
+        [legalTextField setStringValue: Copyright];
 
     // it may be a good idea to inform developer about not supporting Credits
     // being set up here

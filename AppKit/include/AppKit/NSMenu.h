@@ -77,6 +77,7 @@ typedef NS_OPTIONS(NSUInteger, NSMenuProperties) {
 }
 
 @property BOOL showsStateColumn;
+@property (readonly) CGFloat menuBarHeight;
 @property (null_resettable, strong) NSFont *font;
 @property BOOL allowsContextMenuPlugIns;
 @property BOOL automaticallyInsertsWritingToolsItems;

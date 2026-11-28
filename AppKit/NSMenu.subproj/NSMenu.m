@@ -23,6 +23,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSMenu+Private.h>
 #import <AppKit/NSMenuItem.h>
 #import <AppKit/NSMenuView.h>
+#import <AppKit/NSMainMenuView.h>
 #import <AppKit/NSMenuWindow.h>
 #import <AppKit/NSSubmenuView.h>
 #import <AppKit/NSKeyEquivalentMatching.h>
@@ -443,6 +444,14 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
 
 - (NSString *) title {
     return _title;
+}
+
+// The main menu's: the height of the menu bar; any other menu's is 0 (as on macOS 27.2.1, where the main menu
+// gave 30 and others 0). Microsoft Edge's About panel asks for it.
+- (CGFloat) menuBarHeight {
+    if (self != [NSApp mainMenu])
+        return 0;
+    return [NSMainMenuView menuHeight];
 }
 
 - (NSInteger) numberOfItems {
