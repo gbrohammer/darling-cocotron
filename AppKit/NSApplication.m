@@ -1243,11 +1243,34 @@ static void applicationDelegateNotifications(NSDelegateNotification notes[16]) {
     [self registerDelegate];
 }
 
+// Darling has no services to list. macOS shows a disabled "No Services Apply" in a
+// Services menu without entries (AppKit's Services.loctable); without it the submenu
+// is drawn as an empty box. macOS fills the menu only when it opens; here the item
+// goes in up front, because the menu bar (in-window and D-Bus) lays a submenu out
+// before its delegate hears that it opens. macOS's "Services Settings…" opens
+// System Settings' keyboard-shortcut page, which has no Linux counterpart, so it
+// is left out. Called from -setServicesMenu: and -setMainMenu: (a nib marks its
+// Services menu by name and never calls -setServicesMenu:).
+static void fillEmptyServicesMenu(NSMenu *menu) {
+    if (menu == nil || [menu numberOfItems] != 0)
+        return;
+
+    NSMenuItem *none = [[NSMenuItem alloc]
+            initWithTitle: NSLocalizedStringFromTableInBundle(@"No Services Apply", nil,
+                                   [NSBundle bundleForClass: [NSApplication class]], nil)
+                   action: NULL
+            keyEquivalent: @""];
+    [none setEnabled: NO];
+    [menu addItem: none];
+    [none release];
+}
+
 - (void) setMainMenu: (NSMenu *) menu {
     int i, count = [_windows count];
 
     [_mainMenu autorelease];
     _mainMenu = [menu retain];
+    fillEmptyServicesMenu([_mainMenu _menuWithName: @"_NSServicesMenu"]);
 
     for (i = 0; i < count; i++) {
         NSWindow *window = [_windows objectAtIndex: i];
@@ -2694,23 +2717,7 @@ static BOOL isModalWindowOrItsSheet(NSWindow *window, NSWindow *modalWindow) {
         [menu _setMenuName: @"_NSServicesMenu"];
     }
 
-    // Darling has no services to list. macOS shows a disabled "No Services Apply" in a
-    // Services menu without entries (AppKit's Services.loctable); without it the submenu
-    // is drawn as an empty box. macOS fills the menu only when it opens; here the item
-    // goes in up front, because the menu bar (in-window and D-Bus) lays a submenu out
-    // before its delegate hears that it opens. macOS's "Services Settings…" opens
-    // System Settings' keyboard-shortcut page, which has no Linux counterpart, so it
-    // is left out.
-    if (menu != nil && [menu numberOfItems] == 0) {
-        NSMenuItem *none = [[NSMenuItem alloc]
-                initWithTitle: NSLocalizedStringFromTableInBundle(@"No Services Apply", nil,
-                                       [NSBundle bundleForClass: [NSApplication class]], nil)
-                       action: NULL
-                keyEquivalent: @""];
-        [none setEnabled: NO];
-        [menu addItem: none];
-        [none release];
-    }
+    fillEmptyServicesMenu(menu);
 
     NS_EXTRA(NSApplication, self)->_servicesMenu = [menu retain];
 }
