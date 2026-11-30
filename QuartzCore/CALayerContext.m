@@ -497,7 +497,8 @@ static BOOL drawableSizes(CGSubWindow *subwindow, CGSize size, GLint *width,
     CGImageRelease(backdrop);
 
     if ([_members count] < 2) {
-        [_renderer render];
+        // cleared to the backdrop first, which the public -render does not do
+        [_renderer _renderLayerTree: _renderer.layer offset: CGPointZero clear: YES];
         return;
     }
     // The members' trees back to front, each where its view is: the first over the backdrop, the

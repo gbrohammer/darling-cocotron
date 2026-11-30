@@ -37,7 +37,10 @@ static BOOL is(int x, int y, int r, int g, int b) {
     return abs(c[0] - r) < 12 && abs(c[1] - g) < 12 && abs(c[2] - b) < 12;
 }
 
+// The caller clears the target: CARenderer draws over what it holds (macOS 27.2.1; CARenderer.m -render).
 static void render(CARenderer *renderer) {
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
     [renderer render];
     glFinish();
     glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, pixels);

@@ -18,6 +18,7 @@ CA_EXPORT NSString *const kCARendererColorSpace;
         unsigned int _backdropTexture;
         unsigned int _roundedClipProgram;
         BOOL _roundedClipUnavailable;
+        void *_ownedTextures; // NSMutableArray of the layers without a layer context it made textures for
     NS_EXTRA_IVARS_END(CARenderer)
 }
 

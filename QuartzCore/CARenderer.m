@@ -53,6 +53,18 @@ NS_EXTRA_SYNTHESIZE_RETAIN(CARenderer, layer, _rootLayer, CALayer *, layer, setL
 - (void) dealloc {
     // The texture goes with the GL context, which may not be current here.
     CGImageRelease(NS_EXTRA(CARenderer, self)->_backdropImage);
+    // The textures made for layers without a layer context, when the context is current (else they go with it).
+    NSMutableArray *owned = (NSMutableArray *) NS_EXTRA(CARenderer, self)->_ownedTextures;
+    BOOL current = CGLGetCurrentContext() == NS_EXTRA(CARenderer, self)->_cglContext;
+    for (CALayer *layer in owned) {
+        if ([layer _context] != nil || [layer _textureId] == nil)
+            continue;
+        GLuint texture = [[layer _textureId] unsignedIntValue];
+        if (current)
+            glDeleteTextures(1, &texture);
+        [layer _setTextureId: nil];
+    }
+    [owned release];
     // The layer property is retain, so the renderer owns one reference.
     [NS_EXTRA(CARenderer, self)->_rootLayer release];
     NS_EXTRA_FREE(CARenderer, self);
@@ -688,16 +700,25 @@ static CGRect contentsRectForGravity(NSString *gravity, CGRect rect, CGSize size
         surface = (IOSurfaceRef) contents;
 
     // Layout and display code runs inside -render, after the layer's context named the tree, so a
-    // sublayer it added has no texture yet. Drawing it without one would upload into whatever texture
-    // is bound and replace that picture. A layer with no context is left as it was: its context is
-    // what deletes the name when the layer goes.
+    // sublayer it added has no texture yet; and a tree an application gives a CARenderer of its own has no
+    // layer context at all. Drawing such a layer without a texture of its own would upload into whatever
+    // texture is bound and replace that picture (the application's render target, for example). A layer's
+    // context deletes the names it gets; the renderer deletes those it makes for layers without one.
+    // Test: tests/quartzcore-self-drawing-layer.m.
     NSNumber *textureId = [layer _textureId];
-    if (textureId == nil && [layer _context] != nil) {
+    if (textureId == nil) {
         GLuint name = 0;
         glGenTextures(1, &name);
         if (name != 0) {
             textureId = [NSNumber numberWithUnsignedInt: name];
             [layer _setTextureId: textureId];
+            if ([layer _context] == nil) {
+                // the layer, kept so that its name is taken back with the texture (a name GL hands out again
+                // must not stay a layer's)
+                if (NS_EXTRA(CARenderer, self)->_ownedTextures == NULL)
+                    NS_EXTRA(CARenderer, self)->_ownedTextures = [[NSMutableArray alloc] init];
+                [(NSMutableArray *) NS_EXTRA(CARenderer, self)->_ownedTextures addObject: layer];
+            }
         }
     }
     GLuint texture = [textureId unsignedIntValue];
@@ -1462,8 +1483,11 @@ static void displayLayerTreeIfNeeded(CALayer *layer) {
     [sublayers release];
 }
 
+// The tree over what the target holds: macOS's CARenderer does not clear it (observed on macOS 27.2.1: a target
+// filled red stays red where no layer draws). Darling's own contexts clear first (_renderLayerTree:...clear:).
+// Test: tests/quartzcore-self-drawing-layer.m.
 - (void) render {
-    [self _renderLayerTree: NS_EXTRA(CARenderer, self)->_rootLayer offset: CGPointZero clear: YES];
+    [self _renderLayerTree: NS_EXTRA(CARenderer, self)->_rootLayer offset: CGPointZero clear: NO];
 }
 
 - (void) _renderLayerTree: (CALayer *) root offset: (CGPoint) offset clear: (BOOL) clear {
@@ -1484,6 +1508,15 @@ static void displayLayerTreeIfNeeded(CALayer *layer) {
         glLoadIdentity();
         [self _drawBackdrop];
         // The backdrop leaves the projection matrix selected.
+        glMatrixMode(GL_MODELVIEW);
+        glLoadIdentity();
+        glTranslatef(offset.x, offset.y, 0);
+    } else if (NS_EXTRA(CARenderer, self)->_backdropImage != NULL) {
+        // A backdrop (Darling's SPI: what is beneath the drawable) is drawn under the tree without a clear too.
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glLoadIdentity();
+        [self _drawBackdrop];
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
         glTranslatef(offset.x, offset.y, 0);

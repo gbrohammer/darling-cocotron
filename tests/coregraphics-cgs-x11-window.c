@@ -10,6 +10,7 @@
 
 // Window server SPI, declared the way applications declare it.
 typedef CFTypeRef RegionRef;
+typedef int CGSSurfaceID;
 extern CGError CGSNewRegionWithRect(const CGRect *rect, RegionRef *newRegion);
 extern void CGSRegionRelease(RegionRef region);
 extern CGError CGSNewWindow(CGSConnectionID cid, CFIndex flags, float x, float y, const RegionRef region,

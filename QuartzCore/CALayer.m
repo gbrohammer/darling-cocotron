@@ -194,6 +194,10 @@ static void updateSurfaceUse(CALayer *layer) {
 }
 
 - (void) setAnchorPoint: (CGPoint) value {
+    // The value it has changes nothing (see -setPosition:): no frame is drawn for it.
+    // Test: tests/quartzcore-layer-idle-frames.m.
+    if (CGPointEqualToPoint(NS_EXTRA(CALayer, self)->_anchorPoint, value))
+        return;
     NS_EXTRA(CALayer, self)->_anchorPoint = value;
     [NS_EXTRA(CALayer, self)->_context startTimerIfNeeded];
 }

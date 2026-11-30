@@ -8,6 +8,7 @@
 
 #define GL_GLEXT_PROTOTYPES 1
 #import <OpenGL/OpenGL.h>
+#import <OpenGL/gl.h>
 #import <OpenGL/glext.h>
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
@@ -65,8 +66,13 @@ static void readPixel(GLint x, GLint y, unsigned char *pixel) {
 	glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
 }
 
+// Within one step of each component (blending rounds).
+static int near(int a, int b) {
+	return a - b <= 1 && b - a <= 1;
+}
+
 static int pixelIs(const unsigned char *pixel, int r, int g, int b) {
-	return pixel[0] == r && pixel[1] == g && pixel[2] == b && pixel[3] == 255;
+	return near(pixel[0], r) && near(pixel[1], g) && near(pixel[2], b) && pixel[3] == 255;
 }
 
 static CALayer *makeLayer(CGFloat x) {
@@ -121,12 +127,12 @@ int main(void) {
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
-		glGenFramebuffers(1, &fbo);
-		glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+		glGenFramebuffersEXT(1, &fbo);
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, fbo);
+		glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D,
 							  target, 0);
 
-		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+		if (glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT) != GL_FRAMEBUFFER_COMPLETE_EXT) {
 			fprintf(stderr, "framebuffer incomplete\n");
 			return 3;
 		}
@@ -163,7 +169,21 @@ int main(void) {
 														  options: nil];
 		renderer.bounds = CGRectMake(0, 0, kWidth, kHeight);
 		renderer.layer = root;
+		// The caller sets up the target, as with Apple's CARenderer: the viewport and a projection of the
+		// renderer's bounds, around a frame.
+		glViewport(0, 0, kWidth, kHeight);
+		glMatrixMode(GL_PROJECTION);
+		glLoadIdentity();
+		glOrtho(0, kWidth, 0, kHeight, -1, 1);
+		glMatrixMode(GL_MODELVIEW);
+		// The renderer draws over what the target holds (it does not clear it, as on macOS 27.2.1): red.
+		glClearColor(1, 0, 0, 1);
+		glClear(GL_COLOR_BUFFER_BIT);
+		[CATransaction flush];
+		[renderer beginFrameAtTime: CACurrentMediaTime() timeStamp: NULL];
+		[renderer addUpdateRect: renderer.bounds];
 		[renderer render];
+		[renderer endFrame];
 		glFinish();
 
 		unsigned char drawn[4], skipped[4], uploaded[4];
@@ -173,22 +193,26 @@ int main(void) {
 
 		GLenum glError = glGetError();
 
-		[selfDrawing release];
 		if (green != NULL)
 			CGImageRelease(green);
-		[root release];
 
 		expect(glError == GL_NO_ERROR, "rendering left a GL error");
 		expect(selfDrawing.drawCount == 1, "the overriding layer's hook ran exactly once");
 		expect(selfDrawing.lastOpacity == 0.5, "the hook got the accumulated opacity");
 		expect(selfDrawing.contents == nil, "the overriding layer has no contents");
-		expect(pixelIs(drawn, 0, 0, 255), "the overriding layer drew, despite contents == NULL");
-		expect(pixelIs(skipped, 0, 0, 0), "a non-overriding layer with no contents still draws nothing");
+		// premultiplied blue at the accumulated opacity 0.5 over the target's red
+		expect(pixelIs(drawn, 128, 0, 128), "the overriding layer drew, despite contents == NULL");
+		expect(pixelIs(skipped, 255, 0, 0), "a non-overriding layer with no contents still draws nothing");
 		expect(pixelIs(uploaded, 0, 255, 0), "a non-overriding layer still uploads its contents");
+		[selfDrawing release];
 
 		CGLSetCurrentContext(NULL);
 		CGLDestroyContext(context);
 
+		if (failures)
+			fprintf(stderr, "pixels: drawn %u,%u,%u,%u, empty %u,%u,%u,%u, contents %u,%u,%u,%u\n",
+					drawn[0], drawn[1], drawn[2], drawn[3], skipped[0], skipped[1], skipped[2], skipped[3],
+					uploaded[0], uploaded[1], uploaded[2], uploaded[3]);
 		return failures == 0 ? 0 : 1;
 	}
 }

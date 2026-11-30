@@ -154,6 +154,11 @@ static void step(const char *name, CAMetalLayer *layer, BOOL covered, BOOL force
 
 int main(void)
 {
+	// A plane is a native surface the size of the layer's drawable, which X11 cannot scale: at a fractional
+	// backing scale (a 2x drawable on a 1.7x screen) the layer is composited throughout (CAMetalLayer.mm,
+	// -updateSwapchain). The test runs at scale 1, as the scale is chosen when no X11BackingScale preference
+	// is set (X11ScaleChoose in X11Monitors.h); on Wayland the compositor scales and this changes nothing.
+	setenv("GDK_SCALE", "1", 1);
 	@autoreleasepool {
 		device = MTLCreateSystemDefaultDevice();
 		if (device == nil) {

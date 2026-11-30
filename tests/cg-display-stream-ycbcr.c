@@ -1,5 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 
+// AssertMacros.h (through ApplicationServices) defines check() as a macro unless told not to.
+#define __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES 0
 #include <ApplicationServices/ApplicationServices.h>
 #include <dlfcn.h>
 #include <stdio.h>
