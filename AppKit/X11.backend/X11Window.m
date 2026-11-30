@@ -864,8 +864,11 @@ static const int X11ChromelessCornerRadius = 5;
 // fraction of a pixel, and from some row on it colours the pixel beside the edge too, which showed as a second
 // line along part of the left edge). The corners are quarter arcs drawn without antialiasing, so that their
 // partial coverage cannot accumulate over repeated flushes.
+// A translucent window gets no outline: its visible edge is whatever its content draws (Teams' screen sharing
+// control bar is a clear window holding a pill shape), and an outline along the window's bounds shows as stray
+// lines around that content; macOS shows none there either (observed in Teams' control bar on macOS 27.2.1).
 - (void) drawChromelessOutline {
-    if (!_chromeless || _context == nil || _invisibleWithoutCompositor)
+    if (!_chromeless || _context == nil || _invisibleWithoutCompositor || [self isTranslucent])
         return;
     CGFloat width = _frame.size.width, height = _frame.size.height, radius = X11ChromelessCornerRadius;
     CGFloat line = 1.0 / [self _deviceScale];
