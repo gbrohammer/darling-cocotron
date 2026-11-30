@@ -71,6 +71,13 @@ static inline BOOL CALayerIsInFlippedViewSpace(CALayer *parent, CALayer *child) 
 - (void) _drawLayerTree: (CALayer *) layer
                  inRect: (CGRect) rect
             topRowFirst: (BOOL) topRowFirst;
+// The same into a framebuffer of the given number of pixels: rect's points are spread over them (a frame
+// drawn at a scale above 1).
+- (void) _drawLayerTree: (CALayer *) layer
+                 inRect: (CGRect) rect
+            pixelsWidth: (GLsizei) pixelsWidth
+           pixelsHeight: (GLsizei) pixelsHeight
+            topRowFirst: (BOOL) topRowFirst;
 @end
 
 @interface CARenderer (Internal)

@@ -39,7 +39,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define CA_REMOTE_PROTOCOL_VERSION 2
+#define CA_REMOTE_PROTOCOL_VERSION 3
 
 enum {
     kCARemoteSubscribeMessageID = 0x43417331, // 'CAs1'
@@ -55,8 +55,8 @@ typedef struct {
 } CARemoteSubscribeMessage;
 
 // Where a frame lies. The context's coordinate space is that of its root
-// layer's superlayer, where the root's position is, with y up; one pixel of
-// the surface is one point.
+// layer's superlayer, where the root's position is, with y up; scale pixels of
+// the surface are one point.
 typedef struct {
     // The surface's bottom-left corner. It covers everything the tree draws,
     // which need not be inside the root layer's bounds, nor at the origin.
@@ -67,6 +67,10 @@ typedef struct {
     // be, but keeps the tree it draws upright.
     float rootMinY;
     float rootMaxY;
+    // Pixels per point of the surface: the largest contentsScale in the tree, so a
+    // tree drawn for a 2x display (Chromium's GPU compositor) keeps its pixels instead
+    // of being drawn at 1x and stretched by the host.
+    float scale;
 } CARemoteFrameGeometry;
 
 // One surface per message, as a send right to its IOSurface Mach port, or

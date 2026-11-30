@@ -390,8 +390,10 @@ static void handleHostMessages(void *context) {
         return [super _contentsForRendering: rect];
     [self _selectTextureForSlot: [NS_EXTRA(CALayerHost, self)->_connection frameSlot]];
     CARemoteFrameGeometry geometry = [NS_EXTRA(CALayerHost, self)->_connection geometry];
-    CGFloat width = IOSurfaceGetWidth(frame);
-    CGFloat height = IOSurfaceGetHeight(frame);
+    // the frame's size in points: its pixels over the scale it was drawn at
+    CGFloat scale = geometry.scale >= 1 ? geometry.scale : 1;
+    CGFloat width = IOSurfaceGetWidth(frame) / scale;
+    CGFloat height = IOSurfaceGetHeight(frame) / scale;
     CGFloat y = geometry.originY;
     // The hosted root layer is placed in this layer's coordinates as a
     // sublayer would be, but the hosted tree keeps the orientation it has in

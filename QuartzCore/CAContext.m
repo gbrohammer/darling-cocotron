@@ -233,6 +233,15 @@ static BOOL frameRectForExtent(CGRect extent, CGRect *frame) {
     return YES;
 }
 
+// The largest contentsScale of the layers of a tree (at least 1, at most 4): the scale its frame is drawn at.
+static CGFloat largestContentsScale(CALayer *layer, int depth) {
+    CGFloat scale = layer.contents != nil && layer.contentsScale > 0 ? layer.contentsScale : 1;
+    if (depth < 64)
+        for (CALayer *sublayer in layer.sublayers)
+            scale = fmax(scale, largestContentsScale(sublayer, depth + 1));
+    return fmin(scale, 4);
+}
+
 - (void) render {
     CALayer *layer = _layer;
     CGRect extent = CGRectNull, rootFrame = CGRectNull, frame;
@@ -251,8 +260,13 @@ static BOOL frameRectForExtent(CGRect extent, CGRect *frame) {
         _current = -1;
         return;
     }
-    GLint width = (GLint) frame.size.width;
-    GLint height = (GLint) frame.size.height;
+    CGFloat scale = layer != nil ? largestContentsScale(layer, 0) : 1;
+    // the frame's pixels, within the largest surface a host accepts
+    scale = fmin(scale, CA_REMOTE_MAX_FRAME_SIDE / fmax(frame.size.width, frame.size.height));
+    if (!(scale >= 1))
+        scale = 1;
+    GLint width = (GLint) ceil(frame.size.width * scale);
+    GLint height = (GLint) ceil(frame.size.height * scale);
 
     CGLContextObj previous = CGLGetCurrentContext();
     if (CGLSetCurrentContext(_glContext) != kCGLNoError)
@@ -266,6 +280,8 @@ static BOOL frameRectForExtent(CGRect extent, CGRect *frame) {
     if (surface != NULL && [self prepareFramebufferForSurface: surface index: next]) {
         [self _drawLayerTree: layer
                       inRect: frame
+                       pixelsWidth: width
+                      pixelsHeight: height
                  topRowFirst: YES];
 
         // The lock waits for the drawing to finish (and has OpenGL.c copy
@@ -278,6 +294,7 @@ static BOOL frameRectForExtent(CGRect extent, CGRect *frame) {
                 .originY = (int32_t) frame.origin.y,
                 .rootMinY = (float) CGRectGetMinY(rootFrame),
                 .rootMaxY = (float) CGRectGetMaxY(rootFrame),
+                .scale = (float) scale,
             };
             _current = next;
         } else {
