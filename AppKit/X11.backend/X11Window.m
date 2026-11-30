@@ -203,6 +203,18 @@ static BOOL X11FrameMatchesInDevicePixels(O2Rect a, O2Rect b, CGFloat scale) {
            lround(a.size.height * scale) == lround(b.size.height * scale);
 }
 
+// The window system's geometry in whole points. Its sizes are device pixels over a fractional scale (2037 pixels at
+// 1.7 is 1198.5 points), which macOS never hands out: there, screens and the frames the window server gives a
+// window (a zoom fills the visible frame) are whole points, and a frame set with fractions comes back with its
+// origin rounded down and its size to the nearest point (macOS 27.2.1, scale 1: {100.3,100.6 600.5x400.5} ->
+// {100,100 601x401}). A half-point window made Microsoft Teams' web content drift upward without end after the
+// window was snapped (Chromium's view is laid out in whole points, half a point off the window's).
+static O2Rect X11FrameInWholePoints(O2Rect frame) {
+    // a hair of tolerance so that 1198.9999 is 1199, not a rounding victim
+    return NSMakeRect(floor(frame.origin.x + 1e-6), floor(frame.origin.y + 1e-6),
+                      MAX(1, round(frame.size.width)), MAX(1, round(frame.size.height)));
+}
+
 @implementation X11Window
 
 #pragma mark - Input method composition
@@ -1601,7 +1613,9 @@ static BOOL X11WindowManagerSupports(Display *display, const char *name) {
 // monitors).
 - (O2Rect) frame {
     CGRect frame = [_cgsWindow toplevelFrame];
-    return CGRectIsNull(frame) ? _frame : NSRectFromCGRect(frame);
+    if (CGRectIsNull(frame) || X11FrameMatchesInDevicePixels(NSRectFromCGRect(frame), _frame, [self _deviceScale]))
+        return _frame;
+    return X11FrameInWholePoints(NSRectFromCGRect(frame));
 }
 
 NSString *const X11WindowBackingDidFlushNotification = @"X11WindowBackingDidFlush";
@@ -1640,6 +1654,8 @@ static void X11WindowToplevelEvent(CGSWindow *window, const CGSToplevelEvent *ev
         // again, without end. Geometry that is the current frame in device pixels keeps the frame as it is.
         if (X11FrameMatchesInDevicePixels(frame, _frame, [self _deviceScale]))
             frame = _frame;
+        else
+            frame = X11FrameInWholePoints(frame);
         [self invalidateContextWithNewSize: frame.size];
         _frame = frame;
         [_delegate platformWindow: self frameChanged: [self frame] didSize: event->resized];
