@@ -62,9 +62,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     BOOL _readingProperty;
     BOOL _propertyWritten;
 
-    // X sends no event when another client takes a selection over, so the owner is polled.
+    // Another client taking the selection over is reported by XFixes; without the extension the owner is polled.
     void (^_hostChangeHandler)(void);
     dispatch_source_t _hostWatcher;
+    BOOL _watchesWithXFixes;
     Window _watchedOwner;
 }
 

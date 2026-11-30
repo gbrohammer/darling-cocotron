@@ -31,6 +31,7 @@ add_backend(X11
 		X11
 		Xext
 		Xi
+		Xfixes
 		XRandR
 		Xcursor
 		fontconfig

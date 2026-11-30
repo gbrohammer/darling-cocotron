@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/Foundation.h>
 #import "CGSConnectionX11.h"
 #import <X11/Xatom.h>
+#import <X11/extensions/Xfixes.h>
 #import <dispatch/dispatch.h>
 #include <poll.h>
 
@@ -31,6 +32,10 @@ static const NSTimeInterval SelectionTimeout = 5;
 static NSString *const kTypeString = @"public.utf8-plain-text";
 
 // DARLING_CLIPBOARD_DEBUG=1: logs taking, losing and serving the selections.
+// The first event number of the XFixes extension, or -1 while it is not known to be there (then the owner of a
+// selection is polled).
+static int xfixesEventBase = -1;
+
 static BOOL clipboardDebug(void) {
     static int on = -1;
     if (on < 0)
@@ -86,6 +91,7 @@ static size_t MaximumPropertyBytes(Display *display) {
 - (void) selectionRequest: (XSelectionRequestEvent *) event;
 - (void) selectionNotify: (XSelectionEvent *) event;
 - (void) selectionClear: (XSelectionClearEvent *) event;
+- (void) selectionOwnerNotify: (XFixesSelectionNotifyEvent *) event;
 - (void) propertyNotify: (XPropertyEvent *) event;
 - (Window) windowHandleValue;
 - (BOOL) servesTransferTo: (Window) requestor;
@@ -169,6 +175,12 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
         return handled;
     }
     default:
+        if (xfixesEventBase >= 0 && event->type == xfixesEventBase + XFixesSelectionNotify) {
+            XFixesSelectionNotifyEvent *notify = (XFixesSelectionNotifyEvent *) event;
+            CGSX11Selection *selection = selectionForWindow(notify->window);
+            [selection selectionOwnerNotify: notify];
+            return selection != nil;
+        }
         return NO;
     }
 }
@@ -850,8 +862,25 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
 - (void) setHostChangeHandler: (void (^)(void)) handler {
     [_hostChangeHandler release];
     _hostChangeHandler = [handler copy];
-    if (_hostWatcher != nil || handler == nil)
+    if (_hostWatcher != nil || _watchesWithXFixes || handler == nil)
         return;
+
+    // XFixes reports every claim of the selection, also a second claim by the same window (KWin's X11 side of
+    // the Wayland clipboard uses one window for all, and claims it anew while an X11 window stays active when a
+    // Wayland program copies). Without the extension the owner is polled, which only sees the owner change.
+    int eventBase, errorBase;
+    if (XFixesQueryExtension(_display, &eventBase, &errorBase)) {
+        xfixesEventBase = eventBase;
+        XFixesSelectSelectionInput(_display, _window, _selectionName,
+                                   XFixesSetSelectionOwnerNotifyMask | XFixesSelectionWindowDestroyNotifyMask |
+                                           XFixesSelectionClientCloseNotifyMask);
+        XFlush(_display);
+        _watchesWithXFixes = YES;
+        _watchedOwner = XGetSelectionOwner(_display, _selectionName);
+        if (_watchedOwner != None && _watchedOwner != _window)
+            [self hostOwnerChanged: _watchedOwner];
+        return;
+    }
 
     _hostWatcher = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(_hostWatcher, dispatch_time(DISPATCH_TIME_NOW, 0), 200 * NSEC_PER_MSEC,
@@ -862,15 +891,40 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
     dispatch_resume(_hostWatcher);
 }
 
-// Another client having taken the selection is noticed by its owner changing. The owner is not looked at
-// while this endpoint believes it owns the selection: the X server's SelectionClear tells it first.
+// The selection has a new owner, or a new selection of the same owner (XFixes), or no owner.
+- (void) selectionOwnerNotify: (XFixesSelectionNotifyEvent *) event {
+    if (event->selection != _selectionName)
+        return;
+    Window owner = event->subtype == XFixesSetSelectionOwnerNotify ? event->owner : None;
+    // Its own claims are not news.
+    if (owner == _window)
+        return;
+    // Another client took the selection; the SelectionClear that says so may still be on its way.
+    if (_owned)
+        [self giveUpSelectionOwner];
+    [self hostOwnerChanged: owner];
+}
+
+// Without XFixes: another client having taken the selection is noticed by its owner changing. The owner is not
+// looked at while this endpoint believes it owns the selection: the X server's SelectionClear tells it first.
 - (void) pollHostOwner {
     if (_owned)
         return;
     Window owner = XGetSelectionOwner(_display, _selectionName);
     if (owner == _watchedOwner)
         return;
+    [self hostOwnerChanged: owner];
+}
+
+- (void) hostOwnerChanged: (Window) owner {
     _watchedOwner = owner;
+    // Whatever the previous owner offered is gone, even if the next owner is the same window again: KWin hands
+    // the Wayland clipboard to X11 clients with one window of its own, claimed while an X11 window is active and
+    // given up (None) while a Wayland one is. Kept, the types of its first selection stood for every later one,
+    // and text copied in a Wayland program pasted as nothing (Teams' sign-in).
+    if (clipboardDebug())
+        NSLog(@"clipboard: %@ owner is now 0x%lx", _name, (unsigned long) owner);
+    [self discardRemoteTypes];
     if (owner == None || owner == _window)
         return;
     // Drops what was known about the previous owner and counts the change.
