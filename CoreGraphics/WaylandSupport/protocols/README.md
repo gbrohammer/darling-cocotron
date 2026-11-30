@@ -185,3 +185,17 @@ can remember window rules across launches.
 - Commit: 3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8
 - Copyright: 2024 Xaver Hugl
 - Licence: the MIT permission notice at the top of the file.
+
+## ext-idle-notify
+
+`ext-idle-notify-v1.xml` is the staging `ext_idle_notifier_v1` protocol, version 2 (which adds
+`get_input_idle_notification`, a notification that counts only user input and ignores idle inhibitors). CoreGraphics
+uses it in every process, whatever its display backend, to answer `CGEventSourceSecondsSinceLastEventType()` for any
+input event of the combined or HID state with the idle time of the whole session, as macOS does (see
+`WaylandIdleMonitor.m`).
+
+- Source: https://gitlab.freedesktop.org/wayland/wayland-protocols,
+  `staging/ext-idle-notify/ext-idle-notify-v1.xml` (wayland-protocols 1.50)
+- Commit: 3eab2dccf4bfdd85c16d312a6c8c8fbc2a6e73a8
+- Copyright: 2015 Martin Gräßlin, 2022 Simon Ser
+- Licence: the MIT permission notice at the top of the file.

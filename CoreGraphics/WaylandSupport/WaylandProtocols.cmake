@@ -10,8 +10,10 @@
 # Needs the wayland-protocols XML (https://gitlab.freedesktop.org/wayland/wayland-protocols)
 # and wayland-scanner. Sets WAYLAND_PROTOCOLS_USABLE to TRUE when both, the client library
 # (1.20 added wl_proxy_marshal_array_flags), wayland-cursor and xkbcommon are present, and
-# defines wayland_protocol_sources(<variable> <directory>), which sets <variable> to the
-# list of generated sources for a target to compile.
+# defines wayland_protocol_sources(<variable> <directory> [<protocol XML>...]), which sets
+# <variable> to the list of generated sources for a target to compile: of the given protocols,
+# or of all of WAYLAND_PROTOCOL_FILES when none are given. A subset suits code that does not
+# compile WaylandLibrary.m (and so does not check the opcodes of every interface).
 # It is included from each directory that needs it, because its variables are directory-scoped.
 
 find_package(PkgConfig REQUIRED)
@@ -63,7 +65,9 @@ set(WAYLAND_PROTOCOL_FILES
 	"${CMAKE_CURRENT_LIST_DIR}/protocols/xdg-system-bell-v1.xml"
 	"${CMAKE_CURRENT_LIST_DIR}/protocols/alpha-modifier-v1.xml"
 	"${CMAKE_CURRENT_LIST_DIR}/protocols/xdg-toplevel-tag-v1.xml"
-	"${CMAKE_CURRENT_LIST_DIR}/protocols/idle-inhibit-unstable-v1.xml")
+	"${CMAKE_CURRENT_LIST_DIR}/protocols/idle-inhibit-unstable-v1.xml"
+	# ext-idle-notify-v1 (version 2 is only in recent wayland-protocols releases), kept in this tree for the same reason.
+	"${CMAKE_CURRENT_LIST_DIR}/protocols/ext-idle-notify-v1.xml")
 
 set(WAYLAND_PROTOCOLS_USABLE TRUE)
 foreach (protocol ${WAYLAND_PROTOCOL_FILES})
@@ -78,7 +82,11 @@ endif ()
 # Generated as .m: the frameworks' C flags pre-include Foundation or CoreFoundation.
 function (wayland_protocol_sources variable directory)
 	set(sources)
-	foreach (protocol ${WAYLAND_PROTOCOL_FILES})
+	set(protocols ${ARGN})
+	if (NOT protocols)
+		set(protocols ${WAYLAND_PROTOCOL_FILES})
+	endif ()
+	foreach (protocol ${protocols})
 		get_filename_component(protocol_name "${protocol}" NAME_WE)
 		set(protocol_source "${directory}/${protocol_name}-protocol.m")
 		add_custom_command(

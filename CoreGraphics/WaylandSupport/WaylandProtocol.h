@@ -27,7 +27,8 @@
 // xdg-shell, xdg-decoration, xdg-output, viewporter, fractional-scale, xdg-activation,
 // pointer-gestures,
 // relative-pointer, pointer-constraints, text-input-v3, wlr-output-management, KDE appmenu,
-// xdg-toplevel-icon, color-management, color-representation and xdg-session-management XML. The
+// xdg-toplevel-icon, color-management, color-representation, xdg-session-management and
+// ext-idle-notify (among others listed in WaylandProtocols.cmake) XML. The
 // scanner's client headers are not used: their inline request stubs call the variadic
 // wl_proxy_marshal_flags().
 extern const struct wl_interface wl_display_interface;
@@ -111,6 +112,8 @@ extern const struct wl_interface wp_alpha_modifier_surface_v1_interface;
 extern const struct wl_interface xdg_toplevel_tag_manager_v1_interface;
 extern const struct wl_interface zwp_idle_inhibit_manager_v1_interface;
 extern const struct wl_interface zwp_idle_inhibitor_v1_interface;
+extern const struct wl_interface ext_idle_notifier_v1_interface;
+extern const struct wl_interface ext_idle_notification_v1_interface;
 
 // Opcodes are the zero-based positions of <request> and <event> elements in the
 // protocol XML. WaylandCheckOpcodes() verifies each one against the generated tables.
@@ -277,6 +280,14 @@ enum {
     ZWP_IDLE_INHIBIT_MANAGER_DESTROY = 0,
     ZWP_IDLE_INHIBIT_MANAGER_CREATE_INHIBITOR = 1,
     ZWP_IDLE_INHIBITOR_DESTROY = 0,
+
+    EXT_IDLE_NOTIFIER_DESTROY = 0,
+    EXT_IDLE_NOTIFIER_GET_IDLE_NOTIFICATION = 1,
+    // Since version 2 of ext_idle_notifier_v1.
+    EXT_IDLE_NOTIFIER_GET_INPUT_IDLE_NOTIFICATION = 2,
+    EXT_IDLE_NOTIFICATION_DESTROY = 0,
+    EXT_IDLE_NOTIFICATION_EV_IDLED = 0,
+    EXT_IDLE_NOTIFICATION_EV_RESUMED = 1,
 
     WP_TOUCH_RELEASE = 0,
     WP_TOUCH_EV_DOWN = 0,
