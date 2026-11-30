@@ -190,10 +190,16 @@ NSString *const kCAContextPortNumber = @"port_number";
 
     [self releaseSurfaceAtIndex: index];
 
+    // Rows of a multiple of 256 bytes, which GPU drivers want of a dma-buf they import as a texture (radeonsi
+    // refuses other pitches). Otherwise the frame is drawn into a copy that is read back into the surface and
+    // uploaded again by every host: ~10 ms of CPU per frame for a Teams window 1808 points wide, against ~1 ms
+    // (experiments/remote-frame-bench in the mac-teams repo).
+    size_t bytesPerRow = ((size_t) width * 4 + 255) & ~(size_t) 255;
     NSDictionary *properties = @{
         (NSString *) kIOSurfaceWidth : @(width),
         (NSString *) kIOSurfaceHeight : @(height),
         (NSString *) kIOSurfaceBytesPerElement : @4,
+        (NSString *) kIOSurfaceBytesPerRow : @(bytesPerRow),
         (NSString *) kIOSurfacePixelFormat : @((uint32_t) 'BGRA'),
     };
     surface = IOSurfaceCreate((CFDictionaryRef) properties);
