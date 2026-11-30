@@ -149,8 +149,33 @@ set(CoreGraphics_sources
 	CGEventTap.m
 	CGEventStream.m
 	CGEventObjC.m
+	CGSessionIdle.m
 	# KTFont+PDF.m 'KGPDFArray.h' file not found
 )
+
+# The idle time of a Wayland session (ext-idle-notify-v1), for CGEventSourceSecondsSinceLastEventType() in every
+# process whatever its display backend, so it is part of the framework rather than of the Wayland backend.
+# libwayland-client is loaded with dlopen() only when WAYLAND_DISPLAY is set, so this needs only the headers,
+# wayland-scanner and the protocol XML at build time. Only the two protocols it speaks are generated here: the
+# opcode check of every protocol (WaylandLibrary.m) is the backends' business. Without them, CGSessionIdle.m
+# falls through to the D-Bus sources.
+include(${CMAKE_CURRENT_SOURCE_DIR}/WaylandSupport/WaylandProtocols.cmake)
+if (WAYLAND_PROTOCOLS_USABLE)
+	wayland_protocol_sources(CG_IDLE_PROTOCOL_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/WaylandIdle"
+		"${WAYLAND_CORE_PROTOCOL_DIR}/wayland.xml"
+		"${CMAKE_CURRENT_SOURCE_DIR}/WaylandSupport/protocols/ext-idle-notify-v1.xml")
+	list(APPEND CoreGraphics_sources WaylandSupport/WaylandIdleMonitor.m ${CG_IDLE_PROTOCOL_SOURCES})
+	set_property(SOURCE CGSessionIdle.m APPEND PROPERTY COMPILE_DEFINITIONS DARLING_CG_WAYLAND_IDLE=1)
+	include_directories(
+		${CMAKE_SOURCE_DIR}/src/startup/mldr/elfcalls
+		${WAYLAND_CLIENT_INCLUDE_DIRS}
+		${WAYLAND_CURSOR_INCLUDE_DIRS}
+		${XKBCOMMON_INCLUDE_DIRS}
+	)
+else ()
+	message(STATUS "CoreGraphics: session idle time without ext-idle-notify-v1 (needs the Wayland headers, "
+		"wayland-protocols and wayland-scanner)")
+endif ()
 
 set_source_files_properties(${CoreGraphics_sources} LANGUAGE C)
 

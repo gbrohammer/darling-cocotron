@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <time.h>
 #include "CGEventTapInternal.h"
+#include "CGSessionIdle.h"
 
 // The state tables behind CGEventSourceKeyState() and friends. There is one table for the
 // combined session state, one for the HID system state and one for every private source. Posted
@@ -424,10 +425,23 @@ CFTimeInterval CGEventSourceSecondsSinceLastEventType(CGEventSourceStateID state
                                                       CGEventType eventType)
 {
     uint64_t last;
+    BOOL sessionState = stateID == kCGEventSourceStateCombinedSessionState || stateID == kCGEventSourceStateHIDSystemState;
 
     if (!_CGEventStateLastEventTime(stateID, eventType, &last))
         return 0;
-    return secondsSince(last, stateID != kCGEventSourceStateCombinedSessionState && stateID != kCGEventSourceStateHIDSystemState);
+
+    // Any input of the session: macOS counts the input of every application, which is how
+    // applications tell that the user is away. The desktop knows that (CGSessionIdle.m); this
+    // process knows its own input, which may be newer than the desktop's last answer.
+    double session;
+    if (sessionState && eventType == kCGAnyInputEventType && _CGSessionIdleSeconds(&session))
+    {
+        if (last == 0)
+            return session;
+        CFTimeInterval own = secondsSince(last, NO);
+        return own < session ? own : session;
+    }
+    return secondsSince(last, !sessionState);
 }
 
 uint32_t CGEventSourceCounterForEventType(CGEventSourceStateID stateID,
