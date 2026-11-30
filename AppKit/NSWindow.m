@@ -5007,7 +5007,11 @@ static const NSTimeInterval FullScreenConfirmationTimeout = 3.0;
     // The same limits the platform window is given (see -_minFrameSize), and the minimum wins over a
     // maximum below it, as in what is sent to the window system. Only a resize is limited: a move
     // reports the size the window has and must not change it (nothing would resize the views).
-    if (didSize) {
+    // The window system confirming the size the application set (-setFrame:display: goes below the minimum size
+    // on macOS, which limits the user's resizing only) is not limited: Microsoft Teams sets a 360x59 minimum on its
+    // "Sharing control bar" panel and then shrinks it to 297x35, and limiting the confirmation laid the content out
+    // for 360x59 in the 297x35 window.
+    if (didSize && !NSEqualSizes(frame.size, _frame.size)) {
         NSSize maxSize = [self _maxFrameSize];
         frame.size.width = MIN(NSWidth(frame), maxSize.width);
         frame.size.height = MIN(NSHeight(frame), maxSize.height);

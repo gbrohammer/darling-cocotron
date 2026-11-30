@@ -1261,14 +1261,19 @@ static const int X11ChromelessCornerRadius = 5;
     // The frame stays in points; only the window system's window and the surface are in device
     // pixels. The window system's window follows its size with its shape and opaque region.
     frame.size = NSMakeSize(fmax(frame.size.width, 1.0), fmax(frame.size.height, 1.0));
+    // A non-resizable window hints PMinSize == PMaxSize, and a window manager
+    // refuses any resize that falls outside the pair, so the hints have to follow
+    // the size, and before the resize is asked for: sent after it, the window manager
+    // held the window at the old size (Microsoft Teams' "Sharing control bar" panel
+    // stayed 297x35 points while its content grew to 360x59, showing a sliver of it).
+    // Only on a real change so a drag does not re-issue them per pixel.
+    if (!NSEqualSizes(previousSize, frame.size)) {
+        _frame.size = frame.size;
+        [self updateSizeHints: _styleMask];
+    }
     [_cgsWindow setToplevelFrame: NSRectToCGRect(cocoaFrame)];
     [self invalidateContextWithNewSize: frame.size];
     _frame = frame;
-    // A non-resizable window hints PMinSize == PMaxSize, and a window manager
-    // refuses any resize that falls outside the pair, so the hints have to follow
-    // the size. Only on a real change so a drag does not re-issue them per pixel.
-    if (!NSEqualSizes(previousSize, frame.size))
-        [self updateSizeHints: _styleMask];
     if (fullscreen && ![_cgsWindow toplevelFullscreenRequested])
         [self requestFullscreen: YES force: NO];
 }
