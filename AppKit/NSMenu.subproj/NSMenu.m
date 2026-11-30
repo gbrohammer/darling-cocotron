@@ -148,7 +148,7 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
             NSMenu *owner = [item menu] != nil ? [item menu] : menu;
             NSInteger index = [owner indexOfItem: item];
 
-            if (index != NSNotFound)
+            if (index >= 0)
                 [owner performActionForItemAtIndex: index];
             else
                 [NSApp sendAction: [item action] to: [item target] from: item];
@@ -167,9 +167,9 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
                        atLocation: (NSPoint) location
                            inView: (NSView *) view
 {
-    NSInteger itemIndex = item == nil ? NSNotFound : [self indexOfItem: item];
+    NSInteger itemIndex = item == nil ? -1 : [self indexOfItem: item];
 
-    if (item != nil && itemIndex == NSNotFound)
+    if (item != nil && itemIndex < 0)
         return NO;
 
     // As on macOS: the begin notification, then -menuNeedsUpdate:, then
@@ -202,9 +202,11 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
     // measured from the window's top left corner.
     NSPoint anchor = NSZeroPoint;
     // The menu view counts the items it shows.
-    if (itemIndex != NSNotFound)
-        itemIndex = [[menuView itemArray] indexOfObjectIdenticalTo: item];
-    if (itemIndex != NSNotFound) {
+    if (itemIndex >= 0) {
+        NSUInteger shown = [[menuView itemArray] indexOfObjectIdenticalTo: item];
+        itemIndex = shown == NSNotFound ? -1 : (NSInteger) shown;
+    }
+    if (itemIndex >= 0) {
         NSRect itemRect = [(NSSubmenuView *) menuView rectForItemAtIndex: itemIndex];
         NSPoint topLeft = [menuView convertPoint: itemRect.origin toView: nil];
 
@@ -287,7 +289,7 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
     NSMenu *owner = [chosen menu] != nil ? [chosen menu] : self;
     NSInteger index = [owner indexOfItem: chosen];
 
-    if (index != NSNotFound)
+    if (index >= 0)
         [owner performActionForItemAtIndex: index];
     else
         [NSApp sendAction: [chosen action] to: [chosen target] from: chosen];
@@ -523,8 +525,11 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
     return nil;
 }
 
+// -1 when the item is not in the menu, as every -indexOfItem... method answers (macOS 27.2.1, not NSNotFound;
+// notes/macos-observations/nsmenu-index.md). Teams checks for -1 and removed "index" NSNotFound otherwise.
 - (NSInteger) indexOfItem: (NSMenuItem *) item {
-    return [NS_EXTRA(NSMenu, self)->_itemArray indexOfObjectIdenticalTo: item];
+    NSUInteger index = [NS_EXTRA(NSMenu, self)->_itemArray indexOfObjectIdenticalTo: item];
+    return index == NSNotFound ? -1 : (NSInteger) index;
 }
 
 - (NSInteger) indexOfItemWithTag: (NSInteger) tag {
@@ -649,7 +654,11 @@ NS_EXTRA_SYNTHESIZE_RETAIN(NSMenu, appearance, _appearance, NSAppearance *, appe
                             atIndex: index];
 }
 
+// -1, the "not in the menu" of -indexOfItem:, removes nothing; any other index outside the menu raises
+// NSRangeException (macOS 27.2.1).
 - (void) removeItemAtIndex: (NSInteger) index {
+    if (index == -1)
+        return;
     [self removeItem: [NS_EXTRA(NSMenu, self)->_itemArray objectAtIndex: index]];
 }
 
