@@ -586,6 +586,15 @@ static BOOL contentsUnchanged(CALayer *layer, id value) {
     NS_EXTRA(CALayer, self)->_toneMapMode = value;
 }
 
+// Stored like the dynamic range: Chromium (Skia Graphite) sets it on the layers it presents into.
+- (CGFloat) contentsHeadroom {
+    return NS_EXTRA(CALayer, self)->_contentsHeadroom;
+}
+
+- (void) setContentsHeadroom: (CGFloat) value {
+    NS_EXTRA(CALayer, self)->_contentsHeadroom = value;
+}
+
 - (BOOL) allowsEdgeAntialiasing {
     return NS_EXTRA(CALayer, self)->_allowsEdgeAntialiasing;
 }
