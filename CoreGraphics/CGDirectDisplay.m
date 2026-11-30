@@ -28,6 +28,8 @@
 #import <IOKit/graphics/IOGraphicsLib.h>
 #import <IOKit/graphics/IOGraphicsTypes.h>
 #include <dlfcn.h>
+#include <darling_dbus.h>
+#include <string.h>
 #include <dispatch/dispatch.h>
 #include <math.h>
 #include <pthread.h>
@@ -1328,9 +1330,11 @@ CGImageRef CGDisplayCreateImageForRect(CGDirectDisplayID display, CGRect rect) {
         !CGRectIntersectsRect(rect, CGDisplayBounds(display)))
         return NULL;
 
-    // Reading the display's contents is a screen capture. No backend can read
-    // pixels back, so the function returns NULL, as it does on a Mac where
-    // screen recording is not permitted (see CGPreflightScreenCaptureAccess).
+    // Reading the display's contents is a screen capture. A Wayland desktop
+    // only shares the screen through its screen cast portal, after asking the
+    // user, as a stream (ScreenCaptureKit); no backend reads pixels back here,
+    // so the function returns NULL, as on a Mac where screen recording is not
+    // permitted.
     return NULL;
 }
 
@@ -1348,13 +1352,70 @@ bool CGDisplayUsesForceToGray(void) {
     return false;
 }
 
-bool CGPreflightScreenCaptureAccess(void) {
-    // Without screen capture, access is never granted.
-    return false;
+// Whether the desktop has a screen cast portal (org.freedesktop.portal.ScreenCast offers a source type). The
+// screen is then captured through ScreenCaptureKit, which has the desktop ask the user what to share each time a
+// stream starts: that is the permission, so an application that checks for it first goes on to its stream, as on
+// a Mac where it was granted. Asked once per process.
+static bool screenCastPortalAvailable(void) {
+    static bool available;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const struct darling_dbus *dbus = darling_dbus_get(0);
+        if (dbus == NULL)
+            return;
+        char address[1024];
+        const char *env = getenv("DBUS_SESSION_BUS_ADDRESS");
+        const char *runtime = getenv("XDG_RUNTIME_DIR");
+        if (env != NULL && strncmp(env, "unix:path=", 10) == 0 && strchr(env, ';') == NULL)
+            snprintf(address, sizeof(address), "%s", env);
+        else if (runtime != NULL && runtime[0] == '/' && strpbrk(runtime, ",;=%") == NULL)
+            snprintf(address, sizeof(address), "unix:path=%s/bus", runtime);
+        else
+            return;
+
+        DBusError error;
+        dbus->error_init(&error);
+        DBusConnection *connection = dbus->connection_open_private(address, &error);
+        if (connection != NULL && dbus->bus_register(connection, &error)) {
+            DBusMessage *call = dbus->message_new_method_call("org.freedesktop.portal.Desktop",
+                    "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "Get");
+            if (call != NULL) {
+                const char *interface = "org.freedesktop.portal.ScreenCast", *property = "AvailableSourceTypes";
+                DBusMessageIter iterator, variant;
+                dbus->message_iter_init_append(call, &iterator);
+                dbus->message_iter_append_basic(&iterator, DBUS_TYPE_STRING, &interface);
+                dbus->message_iter_append_basic(&iterator, DBUS_TYPE_STRING, &property);
+                DBusMessage *reply = dbus->connection_send_with_reply_and_block(connection, call, 5000, &error);
+                dbus->message_unref(call);
+                if (reply != NULL) {
+                    dbus_uint32_t types = 0;
+                    if (dbus->message_iter_init(reply, &iterator) &&
+                        dbus->message_iter_get_arg_type(&iterator) == DBUS_TYPE_VARIANT) {
+                        dbus->message_iter_recurse(&iterator, &variant);
+                        if (dbus->message_iter_get_arg_type(&variant) == DBUS_TYPE_UINT32)
+                            dbus->message_iter_get_basic(&variant, &types);
+                    }
+                    available = types != 0;
+                    dbus->message_unref(reply);
+                }
+            }
+        }
+        if (connection != NULL) {
+            dbus->connection_close(connection);
+            dbus->connection_unref(connection);
+        }
+        dbus->error_free(&error);
+    });
+    return available;
 }
 
+bool CGPreflightScreenCaptureAccess(void) {
+    return screenCastPortalAvailable();
+}
+
+// There is nothing to grant ahead of time: the desktop asks when a stream starts.
 bool CGRequestScreenCaptureAccess(void) {
-    return false;
+    return screenCastPortalAvailable();
 }
 
 id CGDirectDisplayCopyCurrentMetalDevice(CGDirectDisplayID displayID) {

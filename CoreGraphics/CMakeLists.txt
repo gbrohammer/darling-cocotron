@@ -164,6 +164,11 @@ generate_sdk_framework(CoreGraphics
     HEADER "include/CoreGraphics"
 )
 
+# darling_dbus.h, for the screen cast portal check (CGDirectDisplay.m); the objects are built apart from the
+# framework, so the loader's include directories are named here too.
+pkg_check_modules(PC_DBUS REQUIRED dbus-1)
+include_directories(${CMAKE_SOURCE_DIR}/src/libdarlingdbus/include ${PC_DBUS_INCLUDE_DIRS})
+
 add_separated_framework(CoreGraphics
 	FAT
 	CURRENT_VERSION
@@ -180,6 +185,8 @@ add_separated_framework(CoreGraphics
 		IOKit
 		IOSurface
 		ColorSync
+		# CGPreflightScreenCaptureAccess asks whether the desktop has a screen cast portal
+		darling_dbus_loader
 )
 
 # NSBundle finds the backends through the framework's Resources link.
