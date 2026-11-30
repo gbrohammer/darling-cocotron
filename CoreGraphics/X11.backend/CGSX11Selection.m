@@ -30,6 +30,14 @@ static const NSTimeInterval SelectionTimeout = 5;
 
 static NSString *const kTypeString = @"public.utf8-plain-text";
 
+// DARLING_CLIPBOARD_DEBUG=1: logs taking, losing and serving the selections.
+static BOOL clipboardDebug(void) {
+    static int on = -1;
+    if (on < 0)
+        on = getenv("DARLING_CLIPBOARD_DEBUG") != NULL;
+    return on;
+}
+
 @interface CGSX11IncrTransfer : NSObject {
 @public
     Atom _property;
@@ -203,12 +211,22 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
 
 - (void) acquire {
     if (_owned && XGetSelectionOwner(_display, _selectionName) == _window) {
-        // Already an owner.
+        // Already the owner, of contents that are now replaced: setting the owner again tells the clients that
+        // watch the selection (XFixes), such as the desktop's clipboard manager and the X11-Wayland clipboard
+        // bridge, that it changed. Without it they kept the earlier contents: a second copy from the same
+        // process was not in the clipboard history, and the clipboard went back to the first copy when the
+        // process ended (the "copy twice" of Teams' meeting link).
+        XSetSelectionOwner(_display, _selectionName, _window, CurrentTime); // FIXME: don't use CurrentTime
+        XFlush(_display);
+        if (clipboardDebug())
+            NSLog(@"clipboard: %@ owned again (new contents)", _name);
         return;
     }
 
     XSetSelectionOwner(_display, _selectionName, _window, CurrentTime); // FIXME: don't use CurrentTime
     XFlush(_display);
+    if (clipboardDebug())
+        NSLog(@"clipboard: %@ owned", _name);
 
     _owned = YES;
     if (_localTypes == nil)
@@ -274,6 +292,8 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
 }
 
 - (void) selectionClear: (XSelectionClearEvent *) event {
+    if (clipboardDebug())
+        NSLog(@"clipboard: %@ taken by another client", _name);
     [self giveUpSelectionOwner];
     [_source selectionLost];
 }
@@ -624,6 +644,11 @@ BOOL CGSX11SelectionHandleEvent(XEvent *event) {
 }
 
 - (void) selectionRequest: (XSelectionRequestEvent *) event {
+    if (clipboardDebug()) {
+        char *target = XGetAtomName(_display, event->target);
+        NSLog(@"clipboard: %@ asked for %s by window 0x%lx", _name, target, (unsigned long) event->requestor);
+        XFree(target);
+    }
     void (^reply)(BOOL success) = ^(BOOL success) {
       XEvent replyEvent;
       XSelectionEvent *re = &replyEvent.xselection;

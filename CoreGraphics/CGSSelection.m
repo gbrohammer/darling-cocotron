@@ -348,6 +348,8 @@ static CFDataRef bridgeCopyData(CFStringRef name, CFIndex itemIndex, CFStringRef
     CFRelease(flavors);
     [types removeObject: CGSHostClipboardOriginType];
     [types addObject: CGSHostClipboardOriginType];
+    if (getenv("DARLING_CLIPBOARD_DEBUG"))
+        NSLog(@"clipboard: offering the general pasteboard to the host: %@", [types componentsJoinedByString: @" "]);
     [_clipboard acquire];
     [_clipboard setLocalTypes: types];
     [_clipboard bumpChangeCount];
@@ -364,6 +366,8 @@ static CFDataRef bridgeCopyData(CFStringRef name, CFIndex itemIndex, CFStringRef
             return;
     }
     NSArray *types = [_clipboard remoteTypes];
+    if (getenv("DARLING_CLIPBOARD_DEBUG"))
+        NSLog(@"clipboard: the host clipboard changed: %@", [types componentsJoinedByString: @" "]);
     // A selection that another Darling process published is the general pasteboard already.
     if ([types count] == 0 || [types containsObject: CGSHostClipboardOriginType])
         return;
