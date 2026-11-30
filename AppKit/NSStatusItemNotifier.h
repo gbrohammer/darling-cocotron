@@ -43,6 +43,9 @@ enum {
     NSMutableArray *_pixmaps;
     NSUInteger _pending;
     CFRunLoopTimerRef _flushTimer;
+    // The desktop's colour scheme (XDG portal org.freedesktop.appearance color-scheme): 0 no preference,
+    // 1 dark, 2 light.
+    unsigned _colorScheme;
 }
 
 // nil if there is no session bus.

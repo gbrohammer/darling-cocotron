@@ -24,6 +24,7 @@
 
 #import "NSStatusItemNotifier.h"
 #import <AppKit/NSApplication.h>
+#import <AppKit/NSAppearance.h>
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSDBusMenu.h>
@@ -42,6 +43,10 @@
 #import <unistd.h>
 
 #define WATCHER_NAME "org.kde.StatusNotifierWatcher"
+#define PORTAL_NAME "org.freedesktop.portal.Desktop"
+#define PORTAL_PATH "/org/freedesktop/portal/desktop"
+#define SETTINGS_INTERFACE "org.freedesktop.portal.Settings"
+#define APPEARANCE_NAMESPACE "org.freedesktop.appearance"
 #define WATCHER_PATH "/StatusNotifierWatcher"
 #define WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
 #define ITEM_PATH "/StatusNotifierItem"
@@ -119,9 +124,17 @@ static const char *const propertyNames[] = {
 
 // Template images are masks. Trays that show pixmaps do not recolour them, and
 // most of them are dark, so a template is drawn in a light grey.
-static void templateColor(CGFloat *components) {
-    components[0] = components[1] = components[2] = 0.92;
-    components[3] = 1.0;
+// The tray stands in for the menu bar, and an item is drawn in the menu bar's appearance: a template image in
+// a light colour on a dark bar and a dark one on a light bar, an image with appearance variants (an asset
+// catalog image) in the variant of that appearance. The desktop says which through the colour scheme of the
+// XDG desktop portal; without a preference the tray is taken to be dark, as most panels are.
+static BOOL trayIsDark(unsigned colorScheme) {
+    return colorScheme != 2;
+}
+
+static void templateColor(BOOL dark, CGFloat *components) {
+    components[0] = components[1] = components[2] = dark ? 0.92 : 0.0;
+    components[3] = dark ? 1.0 : 0.85;
 }
 
 // Renders the image, or else the text, into a width x height bitmap in
@@ -129,7 +142,7 @@ static void templateColor(CGFloat *components) {
 // byte each, with straight (not premultiplied) alpha. The content is drawn at
 // the given number of pixels per point.
 static NSData *renderPixels(NSImage *image, NSString *text, int width,
-                            int height, int scale) {
+                            int height, int scale, BOOL dark) {
     CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
     CGContextRef context = CGBitmapContextCreate(
             NULL, width, height, 8, 0, colorSpace,
@@ -140,7 +153,7 @@ static NSData *renderPixels(NSImage *image, NSString *text, int width,
         return nil;
 
     CGFloat tint[4];
-    templateColor(tint);
+    templateColor(dark, tint);
 
     NSAutoreleasePool *pool = [NSAutoreleasePool new];
     NSGraphicsContext *graphicsContext =
@@ -149,6 +162,12 @@ static NSData *renderPixels(NSImage *image, NSString *text, int width,
 
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext: graphicsContext];
+    // The appearance set for this thread, if any (NSAppearance.m keeps it under this key; +currentAppearance
+    // would answer the application's when none is set, and restoring that would pin it).
+    NSAppearance *previousAppearance = [[[[NSThread currentThread] threadDictionary]
+            objectForKey: @"NSAppearanceCurrentDrawingAppearance"] retain];
+    [NSAppearance setCurrentAppearance: [NSAppearance appearanceNamed: dark ? NSAppearanceNameDarkAqua
+                                                                            : NSAppearanceNameAqua]];
 
     if (image != nil) {
         // Aspect fit, centered, never enlarged.
@@ -195,6 +214,8 @@ static NSData *renderPixels(NSImage *image, NSString *text, int width,
         [text drawAtPoint: origin withAttributes: attributes];
     }
 
+    [NSAppearance setCurrentAppearance: previousAppearance];
+    [previousAppearance release];
     [NSGraphicsContext restoreGraphicsState];
     [pool release];
 
@@ -278,6 +299,53 @@ static NSString *applicationIdentifier(void) {
                                    : [[NSProcessInfo processInfo] processName];
 }
 
+// The uint32 in a value of the portal's settings, through the variants around it (ReadOne answers v(u), the
+// older Read v(v(u)), SettingChanged carries v(u)); NO if there is none.
+static BOOL readSchemeValue(DBusMessageIter *iter, unsigned *scheme) {
+    for (int depth = 0; depth < 3; depth++) {
+        int type = dbus_message_iter_get_arg_type(iter);
+        if (type == DBUS_TYPE_UINT32) {
+            dbus_uint32_t value;
+            dbus_message_iter_get_basic(iter, &value);
+            *scheme = value;
+            return YES;
+        }
+        if (type != DBUS_TYPE_VARIANT)
+            return NO;
+        DBusMessageIter inner;
+        dbus_message_iter_recurse(iter, &inner);
+        *iter = inner;
+    }
+    return NO;
+}
+
+// The desktop's colour scheme from the XDG desktop portal: 0 (no preference) when there is no portal or it
+// does not know the setting.
+static unsigned readColorScheme(DBusConnection *connection) {
+    const char *methods[] = {"ReadOne", "Read"};
+    for (int i = 0; i < 2; i++) {
+        DBusMessage *call = dbus_message_new_method_call(PORTAL_NAME, PORTAL_PATH, SETTINGS_INTERFACE, methods[i]);
+        if (call == NULL)
+            return 0;
+        const char *space = APPEARANCE_NAMESPACE, *key = "color-scheme";
+        dbus_message_append_args(call, DBUS_TYPE_STRING, &space, DBUS_TYPE_STRING, &key, DBUS_TYPE_INVALID);
+        DBusError error;
+        dbus_error_init(&error);
+        DBusMessage *reply = dbus_connection_send_with_reply_and_block(connection, call, 1000, &error);
+        dbus_message_unref(call);
+        dbus_error_free(&error);
+        if (reply == NULL)
+            continue;
+        DBusMessageIter iter;
+        unsigned scheme = 0;
+        BOOL found = dbus_message_iter_init(reply, &iter) && readSchemeValue(&iter, &scheme);
+        dbus_message_unref(reply);
+        if (found)
+            return scheme;
+    }
+    return 0;
+}
+
 @implementation NSStatusItemNotifier
 
 static unsigned itemCounter;
@@ -313,6 +381,12 @@ static unsigned itemCounter;
                        "interface='org.freedesktop.DBus',member='"
                        "NameOwnerChanged',arg0='" WATCHER_NAME "'",
                        NULL);
+    // The tray's appearance follows the desktop's colour scheme, also when it changes.
+    dbus_bus_add_match(connection,
+                       "type='signal',interface='" SETTINGS_INTERFACE "',"
+                       "member='SettingChanged',arg0='" APPEARANCE_NAMESPACE "',arg1='color-scheme'",
+                       NULL);
+    _colorScheme = readColorScheme(connection);
 
     [[NSNotificationCenter defaultCenter]
             addObserver: self
@@ -378,6 +452,27 @@ static unsigned itemCounter;
     dbus_message_set_no_reply(message, TRUE);
     [_bus send: message];
     dbus_message_unref(message);
+}
+
+// The desktop switched between light and dark: the icon is drawn again for it.
+- (BOOL) handleSettingChange: (DBusMessage *) message {
+    DBusMessageIter iter;
+    const char *space = NULL, *key = NULL;
+    if (!dbus_message_iter_init(message, &iter) || dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_STRING)
+        return NO;
+    dbus_message_iter_get_basic(&iter, &space);
+    if (!dbus_message_iter_next(&iter) || dbus_message_iter_get_arg_type(&iter) != DBUS_TYPE_STRING)
+        return NO;
+    dbus_message_iter_get_basic(&iter, &key);
+    if (strcmp(space, APPEARANCE_NAMESPACE) != 0 || strcmp(key, "color-scheme") != 0 || !dbus_message_iter_next(&iter))
+        return NO;
+    unsigned scheme;
+    if (readSchemeValue(&iter, &scheme) && scheme != _colorScheme) {
+        _colorScheme = scheme;
+        [self itemChanged: NSStatusItemNotifierIcon];
+    }
+    // Other items of the process see the same signal.
+    return NO;
 }
 
 - (BOOL) handleWatcherChange: (DBusMessage *) message {
@@ -450,7 +545,7 @@ static unsigned itemCounter;
                               (CGFloat) TEXT_MAX_POINTS * scale);
         }
 
-        NSData *data = renderPixels(image, text, width, height, scale);
+        NSData *data = renderPixels(image, text, width, height, scale, trayIsDark(_colorScheme));
 
         if (data != nil)
             [_pixmaps addObject: @{
@@ -768,6 +863,8 @@ static void flushCallback(CFRunLoopTimerRef timer, void *info) {
         if (dbus_message_is_signal(message, "org.freedesktop.DBus",
                                    "NameOwnerChanged"))
             return [self handleWatcherChange: message];
+        if (dbus_message_is_signal(message, SETTINGS_INTERFACE, "SettingChanged"))
+            return [self handleSettingChange: message];
         return NO;
     default:
         return NO;
