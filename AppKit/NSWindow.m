@@ -538,6 +538,7 @@ static void runPendingSourcesDuringDrag(NSTimeInterval budget) {
 @implementation NSWindow
 
 static NSRect constrainRectToScreen(NSRect rect, NSScreen *screen);
+static NSScreen *screenMostlyContainingRect(NSRect rect);
 
 // -contentRectForFrameRect:, without sending it to a subclass.
 static NSRect contentRectInFrame(NSWindow *window, NSRect frameRect) {
@@ -885,7 +886,10 @@ static NSString *menuBarStylePreference(void) {
     // Test: appkit_window_init_overrides.m (window init QUIRK).
     _frame = [[self class] frameRectForContentRect: contentRect
                                          styleMask: styleMask];
-    _frame = constrainRectToScreen(_frame, [NSScreen mainScreen]);
+    // Onto the screen the frame is mostly on (the main screen only for a frame on none): a frame wholly on a
+    // second display is on screen there, and constraining it to the main screen moved it back across (Microsoft
+    // Teams' red border around a shared second display came up on the first).
+    _frame = constrainRectToScreen(_frame, screenMostlyContainingRect(_frame));
     NS_EXTRA(NSWindow, self)->_savedFrame = _frame;
 
     _level = NSNormalWindowLevel;
@@ -2652,6 +2656,21 @@ static NSString *menuBarStylePreference(void) {
     if (!NSEqualRects(constrained, _frame)) {
         [self setFrame: constrained display: NO];
     }
+}
+
+// The screen with the largest part of the rectangle, or the main screen when it is on none.
+static NSScreen *screenMostlyContainingRect(NSRect rect) {
+    NSScreen *best = nil;
+    CGFloat bestArea = 0;
+    for (NSScreen *screen in [NSScreen screens]) {
+        NSRect part = NSIntersectionRect(rect, [screen frame]);
+        CGFloat area = part.size.width * part.size.height;
+        if (area > bestArea) {
+            bestArea = area;
+            best = screen;
+        }
+    }
+    return best ? best : [NSScreen mainScreen];
 }
 
 // -constrainFrameRect:toScreen:, without sending it to a subclass.
