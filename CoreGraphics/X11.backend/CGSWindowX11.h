@@ -46,6 +46,7 @@
 	XVisualInfo* _visualInfo;    // the visual of the window (not owned)
 	Colormap _colormap;          // made with the window; freed with it
 	CGRect _toplevelRoot;        // the window's frame on the root window, in points (y down)
+	CGRect _pointsFrame;         // a window that is not a toplevel: the frame it was given, in CoreGraphics' global space
 	CGFloat _toplevelScale;      // device pixels per point the window is sized with
 	BOOL _toplevelShown;
 	BOOL _hasPendingExpose;      // an expose event of a series was received; _pendingExpose is their union (device pixels)

@@ -35,6 +35,8 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <unistd.h>
+#include <stdio.h>
 
 // not sure what type or value this has
 unsigned int kCGDisplayPixelHeight = 8200;
@@ -1323,6 +1325,196 @@ CGColorSpaceRef CGDisplayCopyColorSpace(CGDirectDisplayID display) {
     return CGColorSpaceCreateDeviceRGB();
 }
 
+static bool screenCastPortalAvailable(void);
+
+// The session bus's address for libdbus, or false.
+static bool sessionBusAddress(char *address, size_t size) {
+    const char *env = getenv("DBUS_SESSION_BUS_ADDRESS");
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (env != NULL && strncmp(env, "unix:path=", 10) == 0 && strchr(env, ';') == NULL)
+        snprintf(address, size, "%s", env);
+    else if (runtime != NULL && runtime[0] == '/' && strpbrk(runtime, ",;=%") == NULL)
+        snprintf(address, size, "unix:path=%s/bus", runtime);
+    else
+        return false;
+    return true;
+}
+
+static void appendDictEntry(const struct darling_dbus *dbus, DBusMessageIter *dict, const char *key, int type,
+                            const char *signature, const void *value) {
+    DBusMessageIter entry, variant;
+    dbus->message_iter_open_container(dict, DBUS_TYPE_DICT_ENTRY, NULL, &entry);
+    dbus->message_iter_append_basic(&entry, DBUS_TYPE_STRING, &key);
+    dbus->message_iter_open_container(&entry, DBUS_TYPE_VARIANT, signature, &variant);
+    dbus->message_iter_append_basic(&variant, type, value);
+    dbus->message_iter_close_container(&entry, &variant);
+    dbus->message_iter_close_container(dict, &entry);
+}
+
+// The "uri" result of a portal Response signal (u response, a{sv} results), when the response is 0 (success).
+static bool responseURI(const struct darling_dbus *dbus, DBusMessage *message, char *uri, size_t size) {
+    DBusMessageIter iterator, results, entry, variant;
+    dbus_uint32_t response = 1;
+    if (!dbus->message_iter_init(message, &iterator) || dbus->message_iter_get_arg_type(&iterator) != DBUS_TYPE_UINT32)
+        return false;
+    dbus->message_iter_get_basic(&iterator, &response);
+    if (response != 0 || !dbus->message_iter_next(&iterator) ||
+        dbus->message_iter_get_arg_type(&iterator) != DBUS_TYPE_ARRAY)
+        return false;
+    dbus->message_iter_recurse(&iterator, &results);
+    while (dbus->message_iter_get_arg_type(&results) == DBUS_TYPE_DICT_ENTRY) {
+        const char *key = NULL;
+        dbus->message_iter_recurse(&results, &entry);
+        dbus->message_iter_get_basic(&entry, &key);
+        if (key != NULL && strcmp(key, "uri") == 0 && dbus->message_iter_next(&entry)) {
+            dbus->message_iter_recurse(&entry, &variant);
+            if (dbus->message_iter_get_arg_type(&variant) == DBUS_TYPE_STRING) {
+                const char *value = NULL;
+                dbus->message_iter_get_basic(&variant, &value);
+                snprintf(uri, size, "%s", value);
+                return value != NULL;
+            }
+        }
+        dbus->message_iter_next(&results);
+    }
+    return false;
+}
+
+// A screenshot of the whole desktop (every monitor, in device pixels) from the desktop's screenshot portal
+// (org.freedesktop.portal.Screenshot, not interactive), or NULL. The desktop may ask the user the first time an
+// application takes one (KDE does for a sandboxed one), so the answer is waited for up to a minute; it is a
+// synchronous call, as CGDisplayCreateImage() is. The file the portal wrote is read and removed.
+// Test: cocotron tests/cg-display-create-image-for-rect.c.
+static CGImageRef desktopScreenshot(void) {
+    const struct darling_dbus *dbus = darling_dbus_get(0);
+    char address[1024], uri[4096] = "";
+    if (dbus == NULL || !sessionBusAddress(address, sizeof(address)))
+        return NULL;
+    DBusError error;
+    dbus->error_init(&error);
+    DBusConnection *connection = dbus->connection_open_private(address, &error);
+    if (connection == NULL || !dbus->bus_register(connection, &error)) {
+        if (connection != NULL) {
+            dbus->connection_close(connection);
+            dbus->connection_unref(connection);
+        }
+        dbus->error_free(&error);
+        return NULL;
+    }
+    // Subscribed before the call: the response can come before the reply is read.
+    dbus->bus_add_match(connection, "type='signal',interface='org.freedesktop.portal.Request',member='Response'",
+                        &error);
+    dbus->error_free(&error);
+    dbus->error_init(&error);
+
+    char handle[256] = "";
+    DBusMessage *call = dbus->message_new_method_call("org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Screenshot", "Screenshot");
+    if (call != NULL) {
+        static int counter;
+        char token[64];
+        snprintf(token, sizeof(token), "darling_cg_%d_%d", (int) getpid(), __sync_add_and_fetch(&counter, 1));
+        const char *parent = "", *tokenValue = token;
+        dbus_bool_t interactive = FALSE;
+        DBusMessageIter iterator, options;
+        dbus->message_iter_init_append(call, &iterator);
+        dbus->message_iter_append_basic(&iterator, DBUS_TYPE_STRING, &parent);
+        dbus->message_iter_open_container(&iterator, DBUS_TYPE_ARRAY, "{sv}", &options);
+        appendDictEntry(dbus, &options, "handle_token", DBUS_TYPE_STRING, "s", &tokenValue);
+        appendDictEntry(dbus, &options, "interactive", DBUS_TYPE_BOOLEAN, "b", &interactive);
+        dbus->message_iter_close_container(&iterator, &options);
+        DBusMessage *reply = dbus->connection_send_with_reply_and_block(connection, call, 10000, &error);
+        dbus->message_unref(call);
+        if (reply != NULL) {
+            DBusMessageIter result;
+            const char *path = NULL;
+            if (dbus->message_iter_init(reply, &result) &&
+                dbus->message_iter_get_arg_type(&result) == DBUS_TYPE_OBJECT_PATH) {
+                dbus->message_iter_get_basic(&result, &path);
+                snprintf(handle, sizeof(handle), "%s", path);
+            }
+            dbus->message_unref(reply);
+        }
+    }
+    dbus->error_free(&error);
+
+    bool answered = false;
+    for (int waited = 0; handle[0] != 0 && !answered && waited < 60000 &&
+                         dbus->connection_read_write(connection, 100); waited += 100) {
+        DBusMessage *message;
+        while ((message = dbus->connection_pop_message(connection)) != NULL) {
+            if (!answered && dbus->message_is_signal(message, "org.freedesktop.portal.Request", "Response") &&
+                dbus->message_get_path(message) != NULL && strcmp(dbus->message_get_path(message), handle) == 0) {
+                answered = true;
+                responseURI(dbus, message, uri, sizeof(uri));
+            }
+            dbus->message_unref(message);
+        }
+    }
+    dbus->connection_close(connection);
+    dbus->connection_unref(connection);
+    if (strncmp(uri, "file://", 7) != 0) {
+        if (getenv("DARLING_CG_DEBUG"))
+            fprintf(stderr, "CoreGraphics: no screenshot from the desktop's portal (%s)\n",
+                    handle[0] ? (answered ? "declined or failed" : "no answer") : "no portal");
+        return NULL;
+    }
+
+    // The file, a path on the host: under /Volumes/SystemRoot here. Percent escapes are decoded.
+    char host[4096], path[4200];
+    size_t length = 0;
+    for (const char *c = uri + 7; *c && length + 1 < sizeof(host); c++) {
+        if (c[0] == '%' && c[1] && c[2]) {
+            char hex[3] = {c[1], c[2], 0};
+            host[length++] = (char) strtol(hex, NULL, 16);
+            c += 2;
+        } else {
+            host[length++] = *c;
+        }
+    }
+    host[length] = 0;
+    snprintf(path, sizeof(path), "/Volumes/SystemRoot%s", host);
+
+    // ImageIO decodes it; it is above CoreGraphics, so it is looked up.
+    CGImageRef image = NULL;
+    void *imageIO = dlopen("/System/Library/Frameworks/ImageIO.framework/ImageIO", RTLD_LAZY);
+    CFTypeRef (*createSource)(CFURLRef, CFDictionaryRef) =
+        imageIO ? (CFTypeRef (*)(CFURLRef, CFDictionaryRef)) dlsym(imageIO, "CGImageSourceCreateWithURL") : NULL;
+    CGImageRef (*createImage)(CFTypeRef, size_t, CFDictionaryRef) =
+        imageIO ? (CGImageRef (*)(CFTypeRef, size_t, CFDictionaryRef)) dlsym(imageIO, "CGImageSourceCreateImageAtIndex") : NULL;
+    CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *) path, strlen(path), false);
+    if (createSource != NULL && createImage != NULL && url != NULL) {
+        CFTypeRef source = createSource(url, NULL);
+        if (source != NULL) {
+            image = createImage(source, 0, NULL);
+            CFRelease(source);
+        }
+    }
+    if (url != NULL)
+        CFRelease(url);
+    // The screenshot was taken for this call only.
+    unlink(path);
+    return image;
+}
+
+// The part of a screenshot of the whole desktop under area (CoreGraphics' global space, points): the desktop's
+// points (the union of the displays' bounds) span the image's pixels.
+static CGImageRef cropDesktopImage(CGImageRef desktop, CGRect area) {
+    CGRect all = CGRectNull;
+    uint32_t count = 0;
+    CGDirectDisplayID displays[16];
+    if (CGGetActiveDisplayList(16, displays, &count) != kCGErrorSuccess || count == 0)
+        return NULL;
+    for (uint32_t i = 0; i < count; i++)
+        all = CGRectUnion(all, CGDisplayBounds(displays[i]));
+    if (CGRectIsNull(all) || CGRectIsEmpty(all) || CGRectIsNull(area) || CGRectIsEmpty(area))
+        return NULL;
+    CGFloat sx = CGImageGetWidth(desktop) / all.size.width, sy = CGImageGetHeight(desktop) / all.size.height;
+    CGRect pixels = CGRectIntegral(CGRectMake((area.origin.x - all.origin.x) * sx, (area.origin.y - all.origin.y) * sy,
+                                              area.size.width * sx, area.size.height * sy));
+    return CGImageCreateWithImageInRect(desktop, pixels);
+}
+
 CGImageRef CGDisplayCreateImageForRect(CGDirectDisplayID display, CGRect rect) {
     // Only an existing display and a non-empty part of it can be captured.
     if (!screenForDisplayID(activeScreens(NULL), display) ||
@@ -1330,12 +1522,16 @@ CGImageRef CGDisplayCreateImageForRect(CGDirectDisplayID display, CGRect rect) {
         !CGRectIntersectsRect(rect, CGDisplayBounds(display)))
         return NULL;
 
-    // Reading the display's contents is a screen capture. A Wayland desktop
-    // only shares the screen through its screen cast portal, after asking the
-    // user, as a stream (ScreenCaptureKit); no backend reads pixels back here,
-    // so the function returns NULL, as on a Mac where screen recording is not
-    // permitted.
-    return NULL;
+    // Reading the display's contents is a screen capture: the desktop's
+    // screenshot portal takes one of the whole desktop, of which the part
+    // under rect is returned (see desktopScreenshot()).
+    CGImageRef desktop = desktopScreenshot();
+    if (desktop == NULL)
+        return NULL;
+    CGRect area = CGRectIntersection(rect, CGDisplayBounds(display));
+    CGImageRef part = cropDesktopImage(desktop, area);
+    CGImageRelease(desktop);
+    return part;
 }
 
 CGImageRef CGDisplayCreateImage(CGDirectDisplayID displayID) {
@@ -1364,13 +1560,7 @@ static bool screenCastPortalAvailable(void) {
         if (dbus == NULL)
             return;
         char address[1024];
-        const char *env = getenv("DBUS_SESSION_BUS_ADDRESS");
-        const char *runtime = getenv("XDG_RUNTIME_DIR");
-        if (env != NULL && strncmp(env, "unix:path=", 10) == 0 && strchr(env, ';') == NULL)
-            snprintf(address, sizeof(address), "%s", env);
-        else if (runtime != NULL && runtime[0] == '/' && strpbrk(runtime, ",;=%") == NULL)
-            snprintf(address, sizeof(address), "unix:path=%s/bus", runtime);
-        else
+        if (!sessionBusAddress(address, sizeof(address)))
             return;
 
         DBusError error;

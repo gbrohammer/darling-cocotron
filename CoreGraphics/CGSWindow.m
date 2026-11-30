@@ -101,6 +101,10 @@ const CFStringRef kCGSWindowTitle = CFSTR("WindowTitle");
     NSInvalidAbstractInvocation();
 }
 
+- (CGError) _getDeviceRect: (CGRect *) outRect {
+    return [self getRect: outRect];
+}
+
 - (CGError) setProperty: (CFStringRef) key value: (CFTypeRef) value {
     NSInvalidAbstractInvocation();
 }
@@ -342,8 +346,9 @@ static CGContextRef createContents(size_t width, size_t height) {
     if (image == NULL)
         return kCGErrorIllegalArgument;
 
+    // the window's pixels
     CGRect frame;
-    if ([self getRect: &frame] != kCGSErrorSuccess)
+    if ([self _getDeviceRect: &frame] != kCGSErrorSuccess)
         return kCGErrorFailure;
     size_t width = (size_t) frame.size.width, height = (size_t) frame.size.height;
     if (width < 1 || height < 1)
@@ -589,9 +594,12 @@ CGImageRef __nullable CGWindowListCreateImage(CGRect screenBounds,
     CGRect frame;
     CGImageRef cropped = NULL;
     CGSWindow *again = copyCGSWindowForNumber(windowID);
-    if (again != nil && [again getRect: &frame] == kCGSErrorSuccess) {
+    if (again != nil && [again getRect: &frame] == kCGSErrorSuccess && frame.size.width > 0 && frame.size.height > 0) {
+        // frame and bounds in points, the image in the window's pixels
+        CGFloat sx = CGImageGetWidth(image) / frame.size.width, sy = CGImageGetHeight(image) / frame.size.height;
         CGRect part = CGRectOffset(screenBounds, -frame.origin.x, -frame.origin.y);
-        cropped = CGImageCreateWithImageInRect(image, part);
+        part = CGRectMake(part.origin.x * sx, part.origin.y * sy, part.size.width * sx, part.size.height * sy);
+        cropped = CGImageCreateWithImageInRect(image, CGRectIntegral(part));
     }
     [again release];
     CGImageRelease(image);

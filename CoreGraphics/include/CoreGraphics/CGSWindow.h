@@ -124,6 +124,8 @@ typedef struct {
 -(CGError) moveTo:(const CGPoint*) point;
 -(CGError) setRegion:(CGSRegionRef) region;
 -(CGError) getRect:(CGRect*) outRect;
+// The window's rectangle in device pixels (getRect: is in points); getRect:'s where the two are the same.
+-(CGError) _getDeviceRect:(CGRect*) outRect;
 -(CGError) setProperty:(CFStringRef) key value:(CFTypeRef) value;
 -(CGError) getProperty:(CFStringRef) key value:(CFTypeRef*) value;
 

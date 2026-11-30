@@ -114,6 +114,18 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 
 @implementation CGSWindowX11
 
+// The device pixels (root coordinates) a rect in CoreGraphics' global space (points) covers, at the displays'
+// backing scale: from the pixel of its top-left corner to that of its bottom-right one.
+static void deviceRectForPoints(CGSConnectionX11* connection, CGRect frame, int* x, int* y, unsigned* width,
+	unsigned* height)
+{
+	int right = 0, bottom = 0;
+	[connection _getRootX: x y: y forPoint: frame.origin];
+	[connection _getRootX: &right y: &bottom forPoint: CGPointMake(CGRectGetMaxX(frame), CGRectGetMaxY(frame))];
+	*width = (unsigned) MAX(right - *x, 1);
+	*height = (unsigned) MAX(bottom - *y, 1);
+}
+
 -(instancetype) initWithRegion:(CGSRegionRef) region
 				   connection:(CGSConnection*) connection
 					 windowID:(CGSWindowID) windowID
@@ -137,11 +149,15 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 		return nil;
 	}
 
-	// The region is in CG points, X11 wants whole pixels. The rect is rounded rather
-	// than scaled, because this backend has no backing scale to apply.
-	_window = XCreateSimpleWindow(_display, DefaultRootWindow(_display),
-		lround(frame.origin.x), lround(frame.origin.y),
-		lround(frame.size.width), lround(frame.size.height), 0, 0, 0);
+	// The region is in CoreGraphics' global space (points); the window covers the device pixels between its
+	// corners, at the displays' backing scale. Rounding the points instead made a window of the display's bounds
+	// (CGLSetFullScreen's overlay) cover only part of a display with a scale above 1 (2262 x 1272 pixels of a
+	// 3840 x 2160 monitor at 1.7). Test: tests/src/cgl_set_fullscreen.c.
+	int left = 0, top = 0;
+	unsigned width = 0, height = 0;
+	deviceRectForPoints(_x11Connection, frame, &left, &top, &width, &height);
+	_window = XCreateSimpleWindow(_display, DefaultRootWindow(_display), left, top, width, height, 0, 0, 0);
+	_pointsFrame = frame;
 	if (_window == None)
 	{
 		NSLog(@"CoreGraphics X11 backend: cannot create an X11 window for CGS window %d",
@@ -337,7 +353,19 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 	if (point == NULL)
 		return kCGErrorIllegalArgument;
 
-	XMoveWindow(_display, _window, lround(point->x), lround(point->y));
+	// A toplevel window's UI layer places it in device pixels itself; another one is placed at the pixel of the
+	// point, at the displays' scale, as it was made.
+	if (_toplevel)
+		XMoveWindow(_display, _window, lround(point->x), lround(point->y));
+	else
+	{
+		// to the pixels of the moved frame, whose size in whole pixels can differ by one at a fractional scale
+		_pointsFrame.origin = *point;
+		int x = 0, y = 0;
+		unsigned width = 0, height = 0;
+		deviceRectForPoints(_x11Connection, _pointsFrame, &x, &y, &width, &height);
+		XMoveResizeWindow(_display, _window, x, y, width, height);
+	}
 	// The UI layer of a toplevel window keeps its size hints.
 	if (!_toplevel)
 		[self _setSizeHints];
@@ -355,8 +383,17 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 	if (!(frame.size.width >= 1) || !(frame.size.height >= 1))
 		return kCGErrorIllegalArgument;
 
-	XMoveResizeWindow(_display, _window, lround(frame.origin.x), lround(frame.origin.y),
-		lround(frame.size.width), lround(frame.size.height));
+	if (_toplevel)
+		XMoveResizeWindow(_display, _window, lround(frame.origin.x), lround(frame.origin.y),
+			lround(frame.size.width), lround(frame.size.height));
+	else
+	{
+		int x = 0, y = 0;
+		unsigned width = 0, height = 0;
+		deviceRectForPoints(_x11Connection, frame, &x, &y, &width, &height);
+		XMoveResizeWindow(_display, _window, x, y, width, height);
+		_pointsFrame = frame;
+	}
 	// The UI layer of a toplevel window keeps its size hints and draws its pixels itself.
 	if (_toplevel)
 		return kCGSErrorSuccess;
@@ -367,7 +404,8 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 	return kCGSErrorSuccess;
 }
 
--(CGError) getRect:(CGRect*) outRect
+// The window's rectangle on the root window, in device pixels.
+-(CGError) _getDeviceRect:(CGRect*) outRect
 {
 	if (outRect == NULL)
 		return kCGErrorIllegalArgument;
@@ -389,6 +427,42 @@ static XVisualInfo* translucentToplevelVisualInfo(Display* display)
 	XTranslateCoordinates(_display, _window, root, 0, 0, &rootX, &rootY, &child);
 
 	*outRect = CGRectMake(rootX, rootY, width, height);
+	return kCGSErrorSuccess;
+}
+
+// The window's rectangle in CoreGraphics' global space (points, the origin at the top left of the main
+// display), as CGSGetWindowBounds() reports it. A toplevel window has the frame its UI layer gave it (converting
+// its device pixels back would not give it exactly at a fractional scale: 300 points are 509 pixels at 1.7, which
+// are 299.7 points); another window the points its device pixels cover. Test: tests/src/cgl_get_surface.m.
+-(CGError) getRect:(CGRect*) outRect
+{
+	if (outRect == NULL)
+		return kCGErrorIllegalArgument;
+	if (_toplevel)
+	{
+		X11Point origin = X11CGPointFromRoot([self _primaryRootInPoints],
+			(X11Point){_toplevelRoot.origin.x, _toplevelRoot.origin.y});
+		*outRect = CGRectMake(origin.x, origin.y, _toplevelRoot.size.width, _toplevelRoot.size.height);
+		return kCGSErrorSuccess;
+	}
+	CGRect device;
+	CGError error = [self _getDeviceRect: &device];
+	if (error != kCGSErrorSuccess)
+		return error;
+	// The frame the window was given while its pixels are still those of that frame (exactly, as a pixel round
+	// trip at a fractional scale is not: tests coregraphics-cgs-bounds.c).
+	int x = 0, y = 0;
+	unsigned width = 0, height = 0;
+	deviceRectForPoints(_x11Connection, _pointsFrame, &x, &y, &width, &height);
+	if (x == (int) device.origin.x && y == (int) device.origin.y && width == (unsigned) device.size.width &&
+		height == (unsigned) device.size.height)
+	{
+		*outRect = _pointsFrame;
+		return kCGSErrorSuccess;
+	}
+	CGPoint topLeft = [_x11Connection _cgPointFromRoot: device.origin];
+	CGPoint bottomRight = [_x11Connection _cgPointFromRoot: CGPointMake(CGRectGetMaxX(device), CGRectGetMaxY(device))];
+	*outRect = CGRectMake(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
 	return kCGSErrorSuccess;
 }
 
@@ -576,7 +650,7 @@ static int ignoreBadWindow(Display* display, XErrorEvent* errorEvent)
 -(void) _setSizeHints
 {
 	CGRect frame;
-	if ([self getRect: &frame] != kCGSErrorSuccess)
+	if ([self _getDeviceRect: &frame] != kCGSErrorSuccess)
 		return;
 	XSizeHints hints = {0};
 	hints.flags = USPosition | USSize | PWinGravity;
@@ -1049,6 +1123,13 @@ static CGFloat toplevelDeviceExtent(CGFloat points, CGFloat scale)
 	// The window system's pixels are the window's device pixels: the frame is kept in points.
 	CGFloat scale = _toplevelScale;
 	CGRect frame = CGRectMake(rootX / scale, rootY / scale, width / scale, height / scale);
+	// Geometry that is the current frame in device pixels keeps the frame: at a fractional scale converting the
+	// pixels back gives points a little off it (300 points are 509 pixels at 1.698, which are 299.78 points), and
+	// CGSGetWindowBounds() would report those (X11Window keeps AppKit's frame the same way).
+	CGRect current = [self _deviceRectForRootPoints: _toplevelRoot];
+	if (lround(current.origin.x) == rootX && lround(current.origin.y) == rootY &&
+		lround(current.size.width) == (long) width && lround(current.size.height) == (long) height)
+		frame = _toplevelRoot;
 	BOOL resized = !CGSizeEqualToSize(_toplevelRoot.size, frame.size);
 	_toplevelRoot = frame;
 	[self _refreshToplevelShapes];
