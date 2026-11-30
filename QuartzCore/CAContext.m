@@ -284,11 +284,19 @@ static CGFloat largestContentsScale(CALayer *layer, int depth) {
                       pixelsHeight: height
                  topRowFirst: YES];
 
-        // The lock waits for the drawing to finish (and has OpenGL.c copy
-        // the texture into the surface where it only holds a copy of it);
-        // the unlock moves the seed on, so hosts bind the new pixels.
-        if (IOSurfaceLock(surface, 0, NULL) == kIOReturnSuccess) {
-            IOSurfaceUnlock(surface, 0, NULL);
+        // The flush brings the drawing into the surface and moves its seed
+        // on, so that hosts bind the new pixels: where the texture uses the
+        // surface's memory, OpenGL.c reports the write; where it only holds
+        // a copy (a surface the driver cannot import, such as one whose
+        // rows are not aligned as it needs), it copies the texture into the
+        // surface. The read-only lock then waits for the drawing to finish.
+        // A lock for writing would not do: it moves the seed on as a CPU
+        // write, after which OpenGL.c keeps the surface's contents as the
+        // newer ones and copies no later frame into it, so that hosts would
+        // show the first frame forever.
+        glFlush();
+        if (IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) == kIOReturnSuccess) {
+            IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
             _geometries[next] = (CARemoteFrameGeometry) {
                 .originX = (int32_t) frame.origin.x,
                 .originY = (int32_t) frame.origin.y,

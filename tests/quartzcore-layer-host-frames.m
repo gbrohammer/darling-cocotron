@@ -4,6 +4,9 @@
 //  - the hosted frame looks as the tree looks when it is drawn directly, also
 //    after many frames (the frames alternate between two surfaces, each bound
 //    to a texture of its own);
+//  - also when the frames are drawn into a copy of the surface that OpenGL.c
+//    writes back (a tree 70 points wide: rows of 280 bytes, which drivers that
+//    want rows aligned to 256 bytes do not import), many frames in a row;
 //  - nothing is drawn for a hidden host layer or a hidden context: frames that
 //    arrive meanwhile start no composite, and showing it again draws the latest
 //    frame.
@@ -44,11 +47,11 @@ static void spin(NSTimeInterval seconds) {
     [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: seconds]];
 }
 
-static CALayer *makeTree(CGFloat red, CGFloat green) {
+static CALayer *makeTreeOfWidth(CGFloat width, CGFloat red, CGFloat green) {
     CALayer *root = [CALayer layer];
     root.anchorPoint = CGPointZero;
     root.position = CGPointZero;
-    root.bounds = CGRectMake(0, 0, kSize, kSize);
+    root.bounds = CGRectMake(0, 0, width, kSize);
     CGColorRef background = CGColorCreateGenericRGB(0, 0, 1, 1);
     root.backgroundColor = background;
     CGColorRelease(background);
@@ -63,6 +66,10 @@ static CALayer *makeTree(CGFloat red, CGFloat green) {
     CGColorRelease(color);
     [root addSublayer: child];
     return root;
+}
+
+static CALayer *makeTree(CGFloat red, CGFloat green) {
+    return makeTreeOfWidth(kSize, red, green);
 }
 
 static void setChildColor(CALayer *root, CGFloat red, CGFloat green) {
@@ -174,6 +181,34 @@ int main(void) {
             char what[32];
             snprintf(what, sizeof(what), "frame %d", i + 2);
             expectSameImage(gl, direct, host, what);
+        }
+
+        // Frames of a width whose rows the driver may not import: the remote
+        // context draws into a copy of its surface, which is written back at
+        // every frame (a write lock there made OpenGL.c take the surface for
+        // newer and keep the first frame).
+        {
+            CALayer *wideDirect = makeTreeOfWidth(70, 1, 0);
+            CALayer *wideRoot = makeTreeOfWidth(70, 1, 0);
+            CAContext *wide = [CAContext remoteContext];
+            wide.layer = wideRoot;
+            CALayerHost *wideHost = [CALayerHost layer];
+            wideHost.anchorPoint = CGPointZero;
+            wideHost.position = CGPointZero;
+            wideHost.bounds = CGRectMake(0, 0, 70, kSize);
+            wideHost.contextId = wide.contextId;
+            spin(0.6);
+            expectSameImage(gl, wideDirect, wideHost, "unaligned rows, first frame");
+            for (int i = 0; i < 6; i++) {
+                CGFloat green = (i % 3) * 0.5, red = 1 - green;
+                setChildColor(wideDirect, red, green);
+                setChildColor(wideRoot, red, green);
+                spin(0.25);
+                char what[48];
+                snprintf(what, sizeof(what), "unaligned rows, frame %d", i + 2);
+                expectSameImage(gl, wideDirect, wideHost, what);
+            }
+            wide.layer = nil;
         }
 
         // A hidden host layer: frames that arrive change nothing that is
