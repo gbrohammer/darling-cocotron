@@ -6,6 +6,9 @@
 #import <AppKit/NSBitmapImageRep.h>
 #import <AppKit/NSImage.h>
 #import <AppKit/NSPDFImageRep.h>
+
+// NSImage.m: marks a representation as the one for dark appearances.
+extern void _NSImageRepSetForDarkAppearance(NSImageRep *rep);
 #include <compression.h>
 #include <stdlib.h>
 #include <string.h>
@@ -586,9 +589,16 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
             [list addObject: rendition];
         });
     }
+    NSMutableSet *dark = [NSMutableSet set];
+    if (_data != nil && bomOpen((Span) { [_data bytes], [_data length] }, &bom))
+        bomTree(&bom, "APPEARANCEKEYS", ^(Span key, Span value) {
+            if (value.length >= 2 && key.length >= 4 && memmem(key.bytes, key.length, "Dark", 4) != NULL)
+                [dark addObject: [NSNumber numberWithUnsignedShort: le16(value.bytes)]];
+        });
     _identifiers = [identifiers copy];
     _renditions = [renditions copy];
     _packedImages = [[NSMutableDictionary alloc] init];
+    _darkAppearances = [dark copy];
 }
 
 - (BOOL) _keyFormat: (KeyFormat *) format {
@@ -715,6 +725,10 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
         // gamut), the rendition of the default appearance and the standard
         // gamut if there is one.
         NSMutableDictionary *chosen = [NSMutableDictionary dictionary];
+        // The same for the dark appearances: an image with dark renditions draws them while the drawing
+        // appearance is a dark one (as on macOS, where an asset catalog image follows the appearance it is
+        // drawn in: Teams' menu bar icon is light on a dark menu bar).
+        NSMutableDictionary *chosenDark = [NSMutableDictionary dictionary];
         for (NSAssetCatalogRendition *rendition in renditions) {
             uint32_t pixelFormat = le32(rendition->value.bytes + 24);
             uint16_t layout = le16(rendition->value.bytes + 36);
@@ -730,6 +744,14 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
                     [variant replaceBytesInRange: NSMakeRange(2 * slot, 2) withBytes: &zero];
             }
             [variant appendBytes: &pixelFormat length: sizeof(pixelFormat)];
+            uint16_t appearanceValue = keyAttribute(&format, rendition->key, AttributeAppearance);
+            if ([_darkAppearances containsObject: [NSNumber numberWithUnsignedShort: appearanceValue]]) {
+                NSAssetCatalogRendition *previousDark = [chosenDark objectForKey: variant];
+                if (previousDark == nil || (keyAttribute(&format, rendition->key, AttributeDisplayGamut) == 0 &&
+                                            keyAttribute(&format, previousDark->key, AttributeDisplayGamut) != 0))
+                    [chosenDark setObject: rendition forKey: variant];
+                continue;
+            }
             NSAssetCatalogRendition *previous = [chosen objectForKey: variant];
             unsigned rank = keyAttribute(&format, rendition->key, AttributeAppearance) * 2 +
                             (keyAttribute(&format, rendition->key, AttributeDisplayGamut) != 0);
@@ -739,20 +761,34 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
                 [chosen setObject: rendition forKey: variant];
         }
 
-        NSMutableArray *ordered = [NSMutableArray arrayWithArray: [chosen allValues]];
-        [ordered sortUsingComparator: ^NSComparisonResult(NSAssetCatalogRendition *a, NSAssetCatalogRendition *b) {
+        NSComparator byScale = ^NSComparisonResult(NSAssetCatalogRendition *a, NSAssetCatalogRendition *b) {
             uint32_t sa = le32(a->value.bytes + 20), sb = le32(b->value.bytes + 20);
             return sa < sb ? NSOrderedAscending : sa > sb ? NSOrderedDescending : NSOrderedSame;
-        }];
+        };
+        NSMutableArray *ordered = [NSMutableArray arrayWithArray: [chosen allValues]];
+        [ordered sortUsingComparator: byScale];
+        NSMutableArray *orderedDark = [NSMutableArray arrayWithArray: [chosenDark allValues]];
+        [orderedDark sortUsingComparator: byScale];
+        // Only dark renditions: they are the image whatever the appearance.
+        if ([ordered count] == 0) {
+            ordered = orderedDark;
+            orderedDark = [NSMutableArray array];
+        }
+        NSUInteger lightCount = [ordered count];
+        [ordered addObjectsFromArray: orderedDark];
 
         NSImage *image = nil;
         BOOL template = NO;
+        NSUInteger index = 0;
         for (NSAssetCatalogRendition *rendition in ordered) {
+            BOOL forDark = index++ >= lightCount;
             NSImageRep *rep = [self _representation: rendition format: &format];
             if (rep == nil)
                 continue;
             if (image == nil)
                 image = [[[NSImage alloc] initWithSize: [rep size]] autorelease];
+            if (forDark)
+                _NSImageRepSetForDarkAppearance(rep);
             [image addRepresentation: rep];
             uint32_t pixelFormat = le32(rendition->value.bytes + 24);
             if ((bytesPerPixel(pixelFormat) != 0 || pixelFormat == PixelFormatSVG) &&
@@ -776,6 +812,7 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
     [_identifiers release];
     [_renditions release];
     [_packedImages release];
+    [_darkAppearances release];
     [super dealloc];
 }
 

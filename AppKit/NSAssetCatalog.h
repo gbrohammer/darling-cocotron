@@ -34,6 +34,8 @@ typedef NS_ENUM(NSUInteger, NSAssetCatalogColorSpace) {
     NSDictionary *_identifiers;
     NSDictionary *_renditions;
     NSMutableDictionary *_packedImages;
+    // The values of the appearance attribute that name a dark appearance (APPEARANCEKEYS).
+    NSSet *_darkAppearances;
 }
 
 // The catalog Assets.car in the bundle (the main bundle if nil), parsed once

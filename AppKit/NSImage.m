@@ -26,6 +26,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSEPSImageRep.h>
 #import <AppKit/NSGraphicsContextFunctions.h>
 #import <AppKit/NSImage.h>
+#import <objc/runtime.h>
 #import "NSCoder+AppKit.h"
 #import <AppKit/NSAppearance.h>
 #import <AppKit/NSApplication.h>
@@ -1122,10 +1123,11 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 
 - (NSImageRep *) _bestUncachedRepresentationForDevice: (NSDictionary *) device {
-    int i, count = [NS_EXTRA(NSImage, self)->_representations count];
+    NSArray *appearanceReps = [self _representationsForCurrentAppearance];
+    int i, count = [appearanceReps count];
 
     for (i = 0; i < count; i++) {
-        NSImageRep *check = [NS_EXTRA(NSImage, self)->_representations objectAtIndex: i];
+        NSImageRep *check = [appearanceReps objectAtIndex: i];
 
         if (![check isKindOfClass: [NSCachedImageRep class]]) {
             return check;
@@ -1140,14 +1142,15 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
                 (NSDictionary *) device
                                                       size: (NSSize) size
 {
-    int i, count = [NS_EXTRA(NSImage, self)->_representations count];
+    NSArray *appearanceReps = [self _representationsForCurrentAppearance];
+    int i, count = [appearanceReps count];
     NSImageRep *best = nil;
 
     size.width = ABS(size.width);
     size.height = ABS(size.height);
 
     for (i = 0; i < count; i++) {
-        NSImageRep *check = [NS_EXTRA(NSImage, self)->_representations objectAtIndex: i];
+        NSImageRep *check = [appearanceReps objectAtIndex: i];
 
         if (![check isKindOfClass: [NSCachedImageRep class]]) {
             if (best == nil)
@@ -1176,7 +1179,7 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
         return best;
 
     for (i = 0; i < count; i++) {
-        NSImageRep *check = [NS_EXTRA(NSImage, self)->_representations objectAtIndex: i];
+        NSImageRep *check = [appearanceReps objectAtIndex: i];
 
         if ([check isKindOfClass: [NSCachedImageRep class]]) {
             return check;
@@ -1187,14 +1190,15 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
 }
 
 - (NSImageRep *) bestRepresentationForDevice: (NSDictionary *) device {
+    NSArray *appearanceReps = [self _representationsForCurrentAppearance];
     if (device == nil)
         device = [[NSGraphicsContext currentContext] deviceDescription];
 
     if ([device objectForKey: NSDeviceIsPrinter] != nil) {
-        int i, count = [NS_EXTRA(NSImage, self)->_representations count];
+        int i, count = [appearanceReps count];
 
         for (i = 0; i < count; i++) {
-            NSImageRep *check = [NS_EXTRA(NSImage, self)->_representations objectAtIndex: i];
+            NSImageRep *check = [appearanceReps objectAtIndex: i];
 
             if (![check isKindOfClass: [NSCachedImageRep class]])
                 return check;
@@ -1270,7 +1274,7 @@ NSImageName const NSImageNameTouchBarVolumeUpTemplate =
         return NS_EXTRA(NSImage, self)->_cacheIsValid ? cached : uncached;
     }
 
-    return [NS_EXTRA(NSImage, self)->_representations lastObject];
+    return [appearanceReps lastObject];
 }
 
 #pragma mark Representation selection for a destination
@@ -1298,14 +1302,46 @@ static BOOL isVectorRep(NSImageRep *rep) {
 }
 
 // The drawable representations (cached ones only when nothing else exists).
+// A representation that an asset catalog image draws in dark appearances only; the image's other
+// representations are for the others (NSAssetCatalog.m).
+static char darkAppearanceRepKey;
+
+void _NSImageRepSetForDarkAppearance(NSImageRep *rep) {
+    objc_setAssociatedObject(rep, &darkAppearanceRepKey, (id) kCFBooleanTrue, OBJC_ASSOCIATION_ASSIGN);
+}
+
+static BOOL isForDarkAppearance(NSImageRep *rep) {
+    return objc_getAssociatedObject(rep, &darkAppearanceRepKey) != nil;
+}
+
+// The representations for the appearance the image is drawn in: an image with dark variants (from an asset
+// catalog) keeps those for dark appearances and the others for the rest; any other image keeps all.
+- (NSArray *) _representationsForCurrentAppearance {
+    NSArray *all = NS_EXTRA(NSImage, self)->_representations;
+    BOOL hasDark = NO;
+    for (NSImageRep *rep in all)
+        hasDark = hasDark || isForDarkAppearance(rep);
+    if (!hasDark)
+        return all;
+    NSAppearanceName match = [[NSAppearance currentDrawingAppearance]
+            bestMatchFromAppearancesWithNames: @[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
+    BOOL dark = [match isEqualToString: NSAppearanceNameDarkAqua];
+    NSMutableArray *matching = [NSMutableArray array];
+    for (NSImageRep *rep in all)
+        if (isForDarkAppearance(rep) == dark)
+            [matching addObject: rep];
+    return [matching count] > 0 ? matching : all;
+}
+
 - (NSArray *) _drawableRepresentations {
+    NSArray *reps = [self _representationsForCurrentAppearance];
     NSMutableArray *result = [NSMutableArray array];
-    for (NSImageRep *rep in NS_EXTRA(NSImage, self)->_representations) {
+    for (NSImageRep *rep in reps) {
         if (![rep isKindOfClass: [NSCachedImageRep class]])
             [result addObject: rep];
     }
     if ([result count] == 0)
-        [result addObjectsFromArray: NS_EXTRA(NSImage, self)->_representations];
+        [result addObjectsFromArray: reps];
     return result;
 }
 
