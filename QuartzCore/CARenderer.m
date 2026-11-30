@@ -753,6 +753,23 @@ static CGRect contentsRectForGravity(NSString *gravity, CGRect rect, CGSize size
                                  fabs(part.size.height) * pixelsHigh / scale);
     rect = contentsRectForGravity(layer.contentsGravity, rect, partSize);
 
+    // DARLING_CARENDERER_DEBUG: how an IOSurface's pixels map onto the layer, whenever that changes for the layer
+    // (a part that is not drawn at its own size is resampled, which blurs it).
+    if (surface != NULL && getenv("DARLING_CARENDERER_DEBUG")) {
+        NSString *line = [NSString stringWithFormat: @"surface %zux%zu part %@ scale %g gravity %@ bounds %@ -> rect %@ (%gx%g points for %gx%g) hidden %d opacity %g frame %@ super %@ %p",
+            pixelsWide, pixelsHigh, NSStringFromRect(NSRectFromCGRect(part)), scale, layer.contentsGravity,
+            NSStringFromRect(NSRectFromCGRect(layer.bounds)), NSStringFromRect(NSRectFromCGRect(rect)),
+            rect.size.width, rect.size.height, partSize.width, partSize.height, layer.hidden, layer.opacity,
+            NSStringFromRect(NSRectFromCGRect(layer.frame)), NSStringFromClass([layer.superlayer class]), layer.superlayer];
+        static NSMapTable *lastLine;
+        if (lastLine == nil)
+            lastLine = [[NSMapTable weakToStrongObjectsMapTable] retain];
+        if (![[lastLine objectForKey: layer] isEqualToString: line]) {
+            [lastLine setObject: line forKey: layer];
+            fprintf(stderr, "CARenderer: layer %p %s\n", layer, [line UTF8String]);
+        }
+    }
+
     // contentsCenter, in the unit coordinates of the part, splits the contents
     // into nine parts. The corners keep their size (in points, so pixels divided
     // by contentsScale), the edges stretch along their length and the centre in
