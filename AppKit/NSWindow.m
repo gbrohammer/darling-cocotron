@@ -2538,13 +2538,15 @@ static NSString *menuBarStylePreference(void) {
 // window with a hidden title that keeps a button, and no full-size content
 // view, keeps its frame: the button would otherwise have nowhere to go.
 - (BOOL) _hasInvisibleTitlebarForStyleMask: (NSUInteger) styleMask {
-    // With the desktop's decorations every titled window keeps the desktop's title bar.
-    if ([NSWindow _usesDesktopDecorations])
-        return NO;
     if (!(styleMask & NSWindowStyleMaskTitled) ||
         !NS_EXTRA(NSWindow, self)->_titlebarAppearsTransparent)
         return NO;
-    if (styleMask & NSWindowStyleMaskFullSizeContentView)
+    // With the desktop's decorations a titled window keeps the desktop's title bar, which stands in for the close,
+    // minimize and zoom buttons and the title, unless the window shows none of them: then macOS shows no title bar
+    // at all (Microsoft Teams' "Sharing control bar" and compact meeting panels), and a desktop frame around it
+    // would be a title bar the application does not have.
+    BOOL desktopDecorations = [NSWindow _usesDesktopDecorations];
+    if ((styleMask & NSWindowStyleMaskFullSizeContentView) && !desktopDecorations)
         return YES;
     if (NS_EXTRA(NSWindow, self)->_titleVisibility != NSWindowTitleHidden)
         return NO;
