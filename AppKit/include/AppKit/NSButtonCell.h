@@ -132,6 +132,7 @@ typedef NS_ENUM(NSUInteger, NSGradientType) {
         NSImage *_alternateImageOrKeyEquivalentFont;
         NSUInteger _bcFlags;
         BOOL _mouseInside;
+        BOOL _imageHugsTitle;
     NS_EXTRA_IVARS_END(NSButtonCell)
 }
 

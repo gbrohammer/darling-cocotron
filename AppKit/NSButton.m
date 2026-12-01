@@ -210,6 +210,17 @@ static NSString *const NSButtonBorderTrackingKey = @"NSButtonBorderTracking";
     return [_cell imagePosition];
 }
 
+// The cell keeps it (macOS 27.2.1: NSButtonCell answers -imageHugsTitle and -setImageHugsTitle: too).
+- (BOOL) imageHugsTitle {
+    return [_cell respondsToSelector: @selector(imageHugsTitle)] ? [(NSButtonCell *) _cell imageHugsTitle] : NO;
+}
+
+- (void) setImageHugsTitle: (BOOL) flag {
+    if ([_cell respondsToSelector: @selector(setImageHugsTitle:)])
+        [(NSButtonCell *) _cell setImageHugsTitle: flag];
+    [self setNeedsDisplay: YES];
+}
+
 - (NSImageScaling) imageScaling {
     return [_cell imageScaling];
 }

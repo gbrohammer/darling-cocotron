@@ -43,6 +43,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) NSEventModifierFlags keyEquivalentModifierMask;
 @property(nullable, nonatomic, retain) NSImage *image;
 @property(nonatomic) NSCellImagePosition imagePosition;
+@property BOOL imageHugsTitle;
 @property(nonatomic, copy) NSString *title;
 @property(nonatomic) NSControlStateValue state;
 @property(nonatomic) BOOL allowsMixedState;

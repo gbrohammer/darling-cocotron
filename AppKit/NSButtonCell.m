@@ -97,6 +97,9 @@ static const CGFloat kImageMargin = 2.;
         flags |= 0x00008000;
     if (!NS_EXTRA(NSButtonCell, self)->_imageDimsWhenDisabled)
         flags |= 0x00002000;
+    // imageHugsTitle (macOS 27.2.1: the only bit that changes in NSButtonFlags when it is set)
+    if (NS_EXTRA(NSButtonCell, self)->_imageHugsTitle)
+        flags |= 0x00000020;
     return flags;
 }
 
@@ -147,6 +150,7 @@ static const CGFloat kImageMargin = 2.;
 
 - (void) _applyButtonCellAppleFlags: (unsigned) flags flags2: (unsigned) flags2 {
     NS_EXTRA(NSButtonCell, self)->_imagePosition = NSNoImage;
+    NS_EXTRA(NSButtonCell, self)->_imageHugsTitle = (flags & 0x00000020) != 0;
     if ((flags & 0x00480000) == 0x00400000)
         NS_EXTRA(NSButtonCell, self)->_imagePosition = NSImageOnly;
     else if ((flags & 0x00480000) == 0x00480000)
@@ -749,6 +753,18 @@ static const CGFloat kImageMargin = 2.;
 
 - (void) setImagePosition: (NSCellImagePosition) position {
     NS_EXTRA(NSButtonCell, self)->_imagePosition = position;
+}
+
+// Whether the image and the title are placed together, as one unit centred in the button, the image next to the
+// title on the side imagePosition names, instead of the image at that edge and the title in the rest. NO by default,
+// archived in NSButtonFlags (0x20) (macOS 27.2.1, notes/macos-observations/image-hugs-title.md). Microsoft Teams' notification
+// service sets it on its toast buttons. Test: tests/appkit-button-image-hugs-title.m
+- (BOOL) imageHugsTitle {
+    return NS_EXTRA(NSButtonCell, self)->_imageHugsTitle;
+}
+
+- (void) setImageHugsTitle: (BOOL) flag {
+    NS_EXTRA(NSButtonCell, self)->_imageHugsTitle = flag;
 }
 
 - (void) setImage: (NSImage *) image {
@@ -1738,6 +1754,23 @@ static NSSize scaledImageSizeInFrameSize(NSSize imageSize, NSSize frameSize,
 
     case NSImageOverlaps:
         break;
+    }
+
+    // imageHugsTitle: the image and the title as one unit, centred in the frame, 2 points apart (macOS 27.2.1: a
+    // 300 point button with a 15 point image left of a 26 point title puts the image at x 129 and the title at 146).
+    if (NS_EXTRA(NSButtonCell, self)->_imageHugsTitle && drawImage && drawTitle && image != nil && [title length] > 0 &&
+        (imagePosition == NSImageLeft || imagePosition == NSImageRight)) {
+        CGFloat textWidth = MIN(ceil(titleSize.width), MAX(frame.size.width - imageSize.width - 2, 0));
+        CGFloat unit = imageSize.width + 2 + textWidth;
+        CGFloat start = frame.origin.x + floor((frame.size.width - unit) / 2);
+        if (imagePosition == NSImageLeft) {
+            imageOrigin.x = start;
+            titleRect.origin.x = start + imageSize.width + 2;
+        } else {
+            titleRect.origin.x = start;
+            imageOrigin.x = start + textWidth + 2;
+        }
+        titleRect.size.width = textWidth;
     }
 
     if (![self isBordered]) {
