@@ -20,8 +20,25 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <Foundation/NSBundle.h>
 #import <AppKit/AppKitIvarLayout.h>
 
-@interface NSSound : NSObject {
-    NS_LEGACY_IVAR_PAD(_NSSoundReserved, 36)
+@class NSData, NSURL, NSString;
+@protocol NSSoundDelegate;
+
+// Legacy ObjC ABI (i386): instance size must stay 0x28, Apple's; the last reserved word holds the pointer to the
+// extras.
+@interface NSSound : NSObject <NSCopying> {
+    NS_LEGACY_IVAR_PAD(_NSSoundReserved, 32)
+    NS_EXTRA_IVARS_BEGIN(NSSound)
+        NSData *_data;
+        NSURL *_url;
+        id _player;           // AVAudioPlayer
+        id _playerDelegate;   // forwards the player's end to the sound
+        id _delegate;         // not retained
+        NSString *_name;
+        NSString *_playbackDeviceIdentifier;
+        BOOL _loops;
+        BOOL _playing;
+        BOOL _paused;
+    NS_EXTRA_IVARS_END(NSSound)
 }
 
 + (NSArray *) soundUnfilteredFileTypes;
@@ -31,12 +48,22 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (id) initWithContentsOfFile: (NSString *) path
                   byReference: (BOOL) byReference;
 - (id) initWithContentsOfURL: (NSURL *) url byReference: (BOOL) byReference;
+- (id) initWithData: (NSData *) data;
 - (BOOL) setName: (NSString *) name;
+- (NSString *) name;
 
 - (BOOL) play;
 - (BOOL) pause;
 - (BOOL) resume;
 - (BOOL) stop;
+- (BOOL) isPlaying;
+
+@property(assign) id<NSSoundDelegate> delegate;
+@property(readonly) NSTimeInterval duration;
+@property NSTimeInterval currentTime;
+@property float volume;
+@property BOOL loops;
+@property(copy) NSString *playbackDeviceIdentifier;
 
 @end
 
@@ -45,7 +72,6 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 @end
 
 @protocol NSSoundDelegate <NSObject>
-
-// TODO
-
+@optional
+- (void) sound: (NSSound *) sound didFinishPlaying: (BOOL) finished;
 @end
