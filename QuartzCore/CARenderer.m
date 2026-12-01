@@ -1487,10 +1487,17 @@ static void displayLayerTreeIfNeeded(CALayer *layer) {
 // filled red stays red where no layer draws). Darling's own contexts clear first (_renderLayerTree:...clear:).
 // Test: tests/quartzcore-self-drawing-layer.m.
 - (void) render {
-    [self _renderLayerTree: NS_EXTRA(CARenderer, self)->_rootLayer offset: CGPointZero clear: NO];
+    [self _renderLayerTree: NS_EXTRA(CARenderer, self)->_rootLayer offset: CGPointZero clear: NO backdrop: YES];
 }
 
+// Darling's own contexts: a pass that clears draws the backdrop, one that does not (a window's further layer trees,
+// composited over the ones drawn before them) leaves what is drawn alone. Drawing the backdrop there painted the window
+// background over the trees behind (Teams' meeting video under its web content). Test: appkit-sibling-layer-trees.
 - (void) _renderLayerTree: (CALayer *) root offset: (CGPoint) offset clear: (BOOL) clear {
+    [self _renderLayerTree: root offset: offset clear: clear backdrop: clear];
+}
+
+- (void) _renderLayerTree: (CALayer *) root offset: (CGPoint) offset clear: (BOOL) clear backdrop: (BOOL) backdrop {
     [root layoutIfNeeded];
     if (root != nil)
         displayLayerTreeIfNeeded(root);
@@ -1511,8 +1518,9 @@ static void displayLayerTreeIfNeeded(CALayer *layer) {
         glMatrixMode(GL_MODELVIEW);
         glLoadIdentity();
         glTranslatef(offset.x, offset.y, 0);
-    } else if (NS_EXTRA(CARenderer, self)->_backdropImage != NULL) {
-        // A backdrop (Darling's SPI: what is beneath the drawable) is drawn under the tree without a clear too.
+    } else if (backdrop && NS_EXTRA(CARenderer, self)->_backdropImage != NULL) {
+        // A backdrop (Darling's SPI: what is beneath the drawable) is drawn under the tree without a clear too, by
+        // the public -render.
         glEnable(GL_BLEND);
         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glLoadIdentity();
