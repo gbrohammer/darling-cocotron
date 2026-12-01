@@ -52,6 +52,7 @@ enum {
     AttributeIdentifier = 17,
     AttributeDisplayGamut = 24,
     RenditionLayoutPDF = 9,
+    RenditionLayoutData = 1000,
     RenditionLayoutInternalLink = 1003,
     RenditionLayoutPackedImage = 1004,
     RenditionLayoutColor = 1009,
@@ -798,6 +799,44 @@ static NSBitmapImageRep *bitmapFromPixels(NSData *pixels, size_t stride, uint32_
         [image setTemplate: template];
         return image;
     }
+}
+
+// A data set's rendition (layout 1000): the type identifier in TLV 1005 (a length word, a reserved word, the UTF-8
+// string with its NUL), then a "DWAR" block (magic, flags, length) and the bytes. Only uncompressed data (flags 0) is
+// read; actool stores data sets uncompressed (assetutil --info: "Compression": "uncompressed" for every data set of
+// Microsoft Teams' catalogs). Evidence: the renditions of Teams' notification service catalog, whose data match
+// what -[NSDataAsset data] returns on macOS 27.2.1 (md5). Test: tests/appkit-data-asset.m
+- (NSData *) dataNamed: (NSString *) name typeIdentifier: (NSString **) typeIdentifier {
+    if (name == nil)
+        return nil;
+    [self _indexImages];
+    NSNumber *identifier = [_identifiers objectForKey: name];
+    if (identifier == nil)
+        return nil;
+    for (NSAssetCatalogRendition *rendition in [_renditions objectForKey: identifier]) {
+        Span value = rendition->value, data;
+        if (le16(value.bytes + 36) != RenditionLayoutData || !renditionData(value, &data) || data.length < 12 ||
+            memcmp(data.bytes, "DWAR", 4) != 0 || le32(data.bytes + 4) != 0)
+            continue;
+        uint32_t length = le32(data.bytes + 8);
+        if (length > data.length - 12)
+            continue;
+        if (typeIdentifier != NULL) {
+            Span uti;
+            *typeIdentifier = nil;
+            if (renditionTLV(value, 1005, &uti) && uti.length > 8) {
+                uint32_t utiLength = le32(uti.bytes);
+                if (utiLength > uti.length - 8)
+                    utiLength = (uint32_t) (uti.length - 8);
+                const char *start = (const char *) uti.bytes + 8;
+                size_t textLength = strnlen(start, utiLength);
+                *typeIdentifier = [[[NSString alloc] initWithBytes: start length: textLength
+                                                          encoding: NSUTF8StringEncoding] autorelease];
+            }
+        }
+        return [NSData dataWithBytes: data.bytes + 12 length: length];
+    }
+    return nil;
 }
 
 - initWithData: (NSData *) data {

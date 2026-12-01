@@ -51,4 +51,8 @@ typedef NS_ENUM(NSUInteger, NSAssetCatalogColorSpace) {
 // image of that name or none of its renditions can be read.
 - (NSImage *) imageNamed: (NSString *) name;
 
+// The data of the named data set and, in *typeIdentifier if not NULL, its uniform type identifier. nil if the
+// catalog has no data set of that name or its data cannot be read.
+- (NSData *) dataNamed: (NSString *) name typeIdentifier: (NSString **) typeIdentifier;
+
 @end
